@@ -23,7 +23,9 @@ import {
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import { getRolePolicy, roleGate } from "@rakazo/core/node/role-policy";
 import { runSecretKind } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
@@ -148,6 +150,39 @@ export async function gateToolCall(
     connectorCall.route,
   );
   const approvalToolNames = batch?.actions.length ? batch.actions : [approvalName];
+
+  // Our change (0002): role ceiling, checked before the approval engine runs. A batch
+  // declares its actions up front, so the whole declared plan is checked, not just the
+  // outer tool name. Audit records what would happen; enforce refuses with a reason.
+  const rolePolicy = getRolePolicy();
+  if (rolePolicy.mode !== "off") {
+    const roleDenied = [...new Set([name, ...approvalToolNames])]
+      .map((toolName) => roleGate({ botId: ctx.bot.id, tool: toolName }, rolePolicy))
+      .find((decision) => decision.denied);
+    if (roleDenied) {
+      if (rolePolicy.mode === "audit") {
+        getLogger().warn("role.would_deny", {
+          "bot.id": ctx.bot.id,
+          "tool.name": roleDenied.tool,
+          "role.id": roleDenied.role ?? "default",
+          "denial.reason": roleDenied.reason,
+        });
+      } else {
+        await auditToolCall(ctx, name, "denied", {
+          reason: "role",
+          role: roleDenied.role ?? "default",
+          "denial.reason": roleDenied.reason,
+        });
+        return {
+          result: refusal(
+            "role_denied",
+            `${roleDenied.tool} is outside the ${roleDenied.role ?? "default"} role and was refused. Don't retry another way; tell the user it's blocked.`,
+          ),
+        };
+      }
+    }
+  }
+
   // Search and load return a list or a schema. They never call the connector.
   const catalogControlRead =
     !connectorCall.route?.connectionId &&

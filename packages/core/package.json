@@ -55,6 +55,11 @@
       "development": "./src/node/approval-effect-key.ts",
       "default": "./src/node/approval-effect-key.ts"
     },
+    "./node/role-policy": {
+      "types": "./src/node/role-policy.ts",
+      "development": "./src/node/role-policy.ts",
+      "default": "./src/node/role-policy.ts"
+    },
     "./node/screen-proxy-response": {
       "types": "./src/node/screen-proxy-response.ts",
       "development": "./src/node/screen-proxy-response.ts",

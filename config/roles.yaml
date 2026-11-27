@@ -1,0 +1,87 @@
+# سقف الأدوار — ملحقنا 0002
+# لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
+# audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
+
+default: deny
+
+roles:
+  chief:
+    allow:
+      - web_search
+      - web_fetch
+      - read_file
+      - list_files
+      - list_fleet
+      - create_child_routine
+      - schedule_create
+      - schedule_list
+    deny:
+      - shell
+      - request_purchase
+      - archive_bot
+      - set_child_instructions
+      - set_child_bot_model
+    requires_approval:
+      - send_email
+      - schedule_create
+    daily_spend: 0
+
+  researcher:
+    allow:
+      - web_search
+      - web_fetch
+      - read_file
+      - list_files
+    deny:
+      - shell
+      - send_email
+      - request_purchase
+      - write_file
+    requires_approval: []
+    daily_spend: 0
+
+  builder:
+    allow:
+      - shell
+      - read_file
+      - write_file
+      - list_files
+    deny:
+      - send_email
+      - request_purchase
+      - archive_bot
+    requires_approval: []
+    daily_spend: 0
+
+  monitor:
+    allow:
+      - list_fleet
+      - read_file
+      - schedule_list
+      - web_search
+    deny:
+      - shell
+      - write_file
+      - send_email
+      - request_purchase
+    requires_approval: []
+    daily_spend: 0
+
+  auditor:
+    allow:
+      - read_file
+      - list_files
+      - search_history
+      - read_history
+      - web_search
+    deny:
+      - shell
+      - write_file
+      - send_email
+      - request_purchase
+    requires_approval: []
+    daily_spend: 0
+
+# اربط معرّفات البوتات الفعلية هنا. فارغ الآن: في وضع audit سيُسجّل كل بوت
+# كـ "بلا دور"، وهذا هو القياس المطلوب في الأسبوع ٠.
+bots: {}
