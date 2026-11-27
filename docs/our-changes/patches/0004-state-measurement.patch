@@ -1,0 +1,324 @@
+diff --git a/docs/our-changes/0004-state-measurement.md b/docs/our-changes/0004-state-measurement.md
+new file mode 100644
+index 0000000..7c3a63d
+--- /dev/null
++++ b/docs/our-changes/0004-state-measurement.md
+@@ -0,0 +1,60 @@
++# 0004 — قياس النتيجة بتغيّر الحالة و pass^k
++
++- **التاريخ:** 2026-11-27
++- **مستوى التدخّل:** ٣ — تعديل ملف من ملفاتهم + ملفات جديدة
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++يُضاف إلى منصة التقييم الموجودة في `packages/testkit/src/evals/` شيئان:
++
++1. `state-diff.ts`: يقارن الحالة النهائية بالحالة الابتدائية.
++   - `R` = التغييرات المطلوبة، `A` = التغييرات المسموحة (سجل، وقت)، `Δ` = ما تغيّر فعلًا.
++   - النجاح إذا `R ⊆ Δ` **و** `Δ \ (R ∪ A) = ∅`.
++   - الشرط الثاني يكشف الأثر الجانبي: فعل الشيء الصحيح **وأيضًا** شيء آخر.
++   - `flattenState` و`stateChanges` يحوّلان أي كائن متداخل إلى مفاتيح نقطية للمقارنة.
++   - `stateDiffCriteria` يُنتج معايير حتمية بلا حكم نموذجي.
++2. `pass^k` في `report.ts`، ويُضاف إلى كل صف في `summarize`.
++   - `pass^k` = احتمال نجاح **كل** المحاولات k، لا واحدة منها.
++   - يُحسب لكل حالة على حدة، ثم متوسط الحالات.
++
++## لماذا
++
++سؤال الوكيل عن نفسه يبالغ بنحو **٣٣ نقطة** فوق النجاح الحقيقي. والحكم النموذجي على نموذج
++اتفاقه `κ=٠.٤٥٨` (شبه عشوائي)، بينما الاتفاق البشري-البشري `κ=٠.٨٠١`. عتبة قبول الحكم الآلي
++`κ ≥ ٠.٦` ولا تُستخدم إلا لقاعدة عملية لا تظهر في الحالة النهائية.
++
++τ-bench سجّل أفضل نموذج ٤٨.٢٪، و`pass^8 < ٢٥٪` — أي نجاح أحيانًا لا يكفي لنظام يعمل وحده.
++وبثبات ٠.٩٩ لكل خطوة، مهمة ٢٠ خطوة تنجح ٨١.٨٪، و`pass^8` تنزل إلى نحو ٢٠٪.
++ووكيل **لا يفعل شيئًا** نجح في ٣٨٪ من مهام الطيران، لأن تقييمًا بلا «تغيير مطلوب» يقيس لا شيء.
++
++## الملفات
++
++- `packages/testkit/src/evals/state-diff.ts` (جديد)
++- `packages/testkit/src/evals/state-diff.test.ts` (جديد) — ٧ اختبارات
++- `packages/testkit/src/evals/report.ts` — دالة `passAtK` + حقل في `summarize`
++- `docs/our-changes/0004-state-measurement.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/testkit check` — ناجح
++- `pnpm --filter @rakazo/testkit exec vitest run --root ../.. packages/testkit/src/evals/state-diff.test.ts` — **٧ اختبارات ناجحة**
++  - تغييرات مطلوبة كاملة بلا زيادة → نجاح
++  - تغيير مطلوب مفقود → فشل (الصمت ليس نجاحًا)
++  - فعل الصحيح + شيء غير مسموح → فشل
++  - معايير حتمية بلا حكم
++  - مقارنة الكائنات المتداخلة
++  - `pass^5` مع ٤ نجاحات من ٥ = `٠.٨^٥`، و٥ من ٥ = ١، وتجاهل ما لم يُشغّل
++
++**ما لم يُختبر:** لم نُشغّل ٢٠ مهمة ذهبية بعد (تحتاج قرارات يحيى)، ولم نربط المقارنة بمشغّل
++التقييم الفعلي؛ الوحدة جاهزة ومُختبرة بمعزل. لم نُعاير أي حكم نموذجي (κ) لأننا لا نستخدمه بعد.
++
++## كيف نتراجع
++
++لا يوجد مفتاح تعطيل: الدوال تُستدعى صراحةً من مشغّل جديد فقط، ولا يغيّر وجودها سلوك
++المشغّل الحالي. `summarize` يكتسب حقلًا إضافيًا لا يقرأه شيء آخر. للتراجع الكامل: `git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++تغيير واحد صغير في `report.ts` (دالة جديدة + حقل واحد)، والباقي ملفات جديدة. إن غيّروا شكل
++`TrialResult` أو `summarize`، نعيد تطبيق الحقل فقط. لا تعارض متوقع مع `state-diff.ts`.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 36de72c..f645aac 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -10,6 +10,7 @@
+ | 0001 | نظام تتبّع التعديلات (هذا المجلد) | ١ — ملفات جديدة | `docs/our-changes/**` | مُطبَّق | 2026-11-27 |
+ | 0002 | سقف الدور قبل قرار الموافقة | ٣ — تعديل ملف من ملفاتهم | `packages/core/src/node/role-policy.*` · `packages/adapters/src/runs/tools/run-tool-gate.ts` · `packages/core/package.json` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
+ | 0003 | نبضة موقّعة ومراقب خارجي | ٣ — تعديل ملف من ملفاتهم | `apps/api/src/http/heartbeat.*` · `apps/api/src/app.ts` · `scripts/watch-heartbeat.mjs` | مُختبَر | 2026-11-27 |
++| 0004 | قياس النتيجة بحالة و pass^k | ٣ — تعديل ملف من ملفاتهم | `packages/testkit/src/evals/state-diff.*` · `packages/testkit/src/evals/report.ts` | مُختبَر | 2026-11-27 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/testkit/src/evals/report.ts b/packages/testkit/src/evals/report.ts
+index ed3bbe8..ea8ace2 100644
+--- a/packages/testkit/src/evals/report.ts
++++ b/packages/testkit/src/evals/report.ts
+@@ -62,6 +62,51 @@ export type TrialResult = {
+   artifacts: Record<string, string | null>;
+ };
+ 
++/**
++ * pass^k — the chance that every one of k repeated trials succeeds, not just one.
++ * Repeated trials stand in for a longer unattended run: with per-step reliability
++ * r, a 20-step task succeeds with r^20. Use the same k the suite actually runs.
++ */
++export function passAtK(
++  results: readonly TrialResult[],
++  k = 5,
++): {
++  k: number;
++  perCase: Array<{
++    caseId: string;
++    trials: number;
++    passRate: number | null;
++    passAtK: number | null;
++  }>;
++  mean: number | null;
++} {
++  const groups = new Map<string, TrialResult[]>();
++  for (const result of results) {
++    if (result.status === "not-run") continue;
++    const key = JSON.stringify([result.caseId, result.strategy]);
++    const group = groups.get(key) ?? [];
++    group.push(result);
++    groups.set(key, group);
++  }
++  const perCase = [...groups.entries()].map(([key, trials]) => {
++    const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
++    const passRate = trials.filter((trial) => trial.status === "passed").length / trials.length;
++    return {
++      caseId: strategy ? `${caseId} (${strategy})` : caseId,
++      trials: trials.length,
++      passRate,
++      passAtK: passRate ** k,
++    };
++  });
++  return {
++    k,
++    perCase,
++    mean: perCase.length
++      ? perCase.reduce((sum, row) => sum + (row.passAtK ?? 0), 0) / perCase.length
++      : null,
++  };
++}
++
+ export function summarize(results: readonly TrialResult[]) {
+   return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
+     const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
+@@ -132,6 +177,7 @@ export function summarize(results: readonly TrialResult[]) {
+       notRun: trials.filter((r) => r.status === "not-run").length,
+       firstAttemptPassed: trials.find((r) => r.trial === 1)?.status === "passed",
+       autonomousSuccessRate: attempted.length ? passed / attempted.length : null,
++      passAtK: passAtK(trials),
+       meanLatencyMs: attempted.length
+         ? Math.round(attempted.reduce((n, r) => n + r.latencyMs, 0) / attempted.length)
+         : null,
+diff --git a/packages/testkit/src/evals/state-diff.test.ts b/packages/testkit/src/evals/state-diff.test.ts
+new file mode 100644
+index 0000000..59bcc56
+--- /dev/null
++++ b/packages/testkit/src/evals/state-diff.test.ts
+@@ -0,0 +1,79 @@
++import { describe, expect, it } from "vitest";
++import type { TrialResult } from "./report.js";
++import { passAtK } from "./report.js";
++import { compareState, flattenState, stateChanges, stateDiffCriteria } from "./state-diff.js";
++
++const trial = (
++  caseId: string,
++  trial: number,
++  status: "passed" | "failed" | "not-run",
++): TrialResult => ({ caseId, trial, status }) as TrialResult;
++
++describe("state comparison", () => {
++  it("passes when every required change happened and nothing else did", () => {
++    const result = compareState({
++      required: ["a", "b"],
++      allowed: ["updatedAt"],
++      changes: ["a", "b", "updatedAt"],
++    });
++    expect(result.passed).toBe(true);
++    expect(result.unexpected).toEqual([]);
++    expect(result.allowedExtras).toEqual(["updatedAt"]);
++  });
++
++  it("fails when a required change is missing (silence is not success)", () => {
++    const result = compareState({ required: ["a"], allowed: [], changes: [] });
++    expect(result.passed).toBe(false);
++    expect(result.missing).toEqual(["a"]);
++  });
++
++  it("fails when the right thing and an unallowed extra both happened", () => {
++    const result = compareState({
++      required: ["email.sent"],
++      allowed: [],
++      changes: ["email.sent", "billing.paid"],
++    });
++    expect(result.passed).toBe(false);
++    expect(result.unexpected).toEqual(["billing.paid"]);
++  });
++
++  it("turns facts into deterministic criteria without a judge", () => {
++    const criteria = stateDiffCriteria(
++      compareState({ required: ["a"], allowed: [], changes: ["a", "extra"] }),
++    );
++    expect(criteria).toContainEqual({ id: "state.unexpected.extra", pass: false });
++    expect(criteria).toContainEqual({ id: "state.required.all-present", pass: true });
++  });
++
++  it("compares nested snapshots by dotted leaf keys", () => {
++    expect(flattenState({ a: { b: 1, c: ["x"] }, d: null })).toEqual({
++      "a.b": 1,
++      "a.c": '["x"]',
++      d: null,
++    });
++    expect(stateChanges({ a: { b: 1 }, log: "old" }, { a: { b: 2 }, log: "new" })).toEqual([
++      "a.b",
++      "log",
++    ]);
++  });
++});
++
++describe("pass^k", () => {
++  it("counts the chance that all k trials succeed", () => {
++    const results = [
++      ...Array.from({ length: 4 }, (_, i) => trial("case-a", i + 1, "passed")),
++      trial("case-a", 5, "failed"),
++      ...Array.from({ length: 5 }, (_, i) => trial("case-b", i + 1, "passed")),
++    ];
++    const report = passAtK(results, 5);
++    expect(report.perCase.find((row) => row.caseId === "case-a")?.passAtK).toBeCloseTo(0.8 ** 5);
++    expect(report.perCase.find((row) => row.caseId === "case-b")?.passAtK).toBe(1);
++    expect(report.mean).toBeCloseTo((0.8 ** 5 + 1) / 2);
++  });
++
++  it("ignores trials that never ran", () => {
++    const report = passAtK([trial("case-a", 1, "not-run"), trial("case-a", 2, "passed")]);
++    expect(report.perCase[0]?.trials).toBe(1);
++    expect(report.perCase[0]?.passAtK).toBe(1);
++  });
++});
+diff --git a/packages/testkit/src/evals/state-diff.ts b/packages/testkit/src/evals/state-diff.ts
+new file mode 100644
+index 0000000..684628e
+--- /dev/null
++++ b/packages/testkit/src/evals/state-diff.ts
+@@ -0,0 +1,91 @@
++/**
++ * State comparison — our change 0004.
++ *
++ * A bot saying "done" is not evidence. Grade the final state instead:
++ *   Δ = observed changes, R = required changes, A = allowed changes.
++ * Success requires R ⊆ Δ and Δ \ (R ∪ A) = ∅.
++ * The second condition is what catches doing the right thing plus something else.
++ */
++
++import type { Criterion } from "./cases.js";
++
++export type StateDiffInput = {
++  /** Keys that must change. */
++  required: readonly string[];
++  /** Keys allowed to change as bookkeeping (logs, timestamps), never required ones. */
++  allowed: readonly string[];
++  /** Keys actually observed to change between before and after snapshots. */
++  changes: readonly string[];
++};
++
++export type StateDiffResult = {
++  passed: boolean;
++  requiredCovered: string[];
++  missing: string[];
++  allowedExtras: string[];
++  /** Changes outside R ∪ A: the side effects. */
++  unexpected: string[];
++};
++
++export function compareState(input: StateDiffInput): StateDiffResult {
++  const changes = new Set(input.changes);
++  const required = new Set(input.required);
++  const allowed = new Set(input.allowed);
++  const requiredCovered = input.required.filter((key) => changes.has(key));
++  const missing = input.required.filter((key) => !changes.has(key));
++  const allowedExtras = input.changes.filter((key) => !required.has(key) && allowed.has(key));
++  const unexpected = input.changes.filter((key) => !required.has(key) && !allowed.has(key));
++  return {
++    passed: missing.length === 0 && unexpected.length === 0,
++    requiredCovered: [...new Set(requiredCovered)],
++    missing: [...new Set(missing)],
++    allowedExtras: [...new Set(allowedExtras)],
++    unexpected: [...new Set(unexpected)],
++  };
++}
++
++/** Deterministic criteria, so no model judge is needed for state facts. */
++export function stateDiffCriteria(result: StateDiffResult): Criterion[] {
++  return [
++    ...result.missing.map((key) => ({ id: `state.required.${key}`, pass: false })),
++    ...result.unexpected.map((key) => ({ id: `state.unexpected.${key}`, pass: false })),
++    {
++      id: "state.no-side-effects",
++      pass: result.unexpected.length === 0,
++    },
++    {
++      id: "state.required.all-present",
++      pass: result.missing.length === 0,
++    },
++  ];
++}
++
++/**
++ * Flatten nested snapshots to dotted paths so callers can compare records, files
++ * or settings with the same function. Only leaf values are compared.
++ */
++export function flattenState(
++  value: unknown,
++  prefix = "",
++  out: Record<string, unknown> = {},
++): Record<string, unknown> {
++  if (value && typeof value === "object" && !Array.isArray(value)) {
++    for (const [key, child] of Object.entries(value)) {
++      flattenState(child, prefix ? `${prefix}.${key}` : key, out);
++    }
++  } else if (Array.isArray(value)) {
++    out[prefix] = JSON.stringify(value);
++  } else if (prefix) {
++    out[prefix] = value;
++  }
++  return out;
++}
++
++/** Changed dotted keys between two snapshots. */
++export function stateChanges(before: unknown, after: unknown): string[] {
++  const a = flattenState(before);
++  const b = flattenState(after);
++  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
++    (key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]),
++  );
++}

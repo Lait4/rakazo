@@ -10,6 +10,7 @@
 | 0001 | نظام تتبّع التعديلات (هذا المجلد) | ١ — ملفات جديدة | `docs/our-changes/**` | مُطبَّق | 2026-11-27 |
 | 0002 | سقف الدور قبل قرار الموافقة | ٣ — تعديل ملف من ملفاتهم | `packages/core/src/node/role-policy.*` · `packages/adapters/src/runs/tools/run-tool-gate.ts` · `packages/core/package.json` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
 | 0003 | نبضة موقّعة ومراقب خارجي | ٣ — تعديل ملف من ملفاتهم | `apps/api/src/http/heartbeat.*` · `apps/api/src/app.ts` · `scripts/watch-heartbeat.mjs` | مُختبَر | 2026-11-27 |
+| 0004 | قياس النتيجة بحالة و pass^k | ٣ — تعديل ملف من ملفاتهم | `packages/testkit/src/evals/state-diff.*` · `packages/testkit/src/evals/report.ts` | مُختبَر | 2026-11-27 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 

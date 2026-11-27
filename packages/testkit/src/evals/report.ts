@@ -62,6 +62,51 @@ export type TrialResult = {
   artifacts: Record<string, string | null>;
 };
 
+/**
+ * pass^k — the chance that every one of k repeated trials succeeds, not just one.
+ * Repeated trials stand in for a longer unattended run: with per-step reliability
+ * r, a 20-step task succeeds with r^20. Use the same k the suite actually runs.
+ */
+export function passAtK(
+  results: readonly TrialResult[],
+  k = 5,
+): {
+  k: number;
+  perCase: Array<{
+    caseId: string;
+    trials: number;
+    passRate: number | null;
+    passAtK: number | null;
+  }>;
+  mean: number | null;
+} {
+  const groups = new Map<string, TrialResult[]>();
+  for (const result of results) {
+    if (result.status === "not-run") continue;
+    const key = JSON.stringify([result.caseId, result.strategy]);
+    const group = groups.get(key) ?? [];
+    group.push(result);
+    groups.set(key, group);
+  }
+  const perCase = [...groups.entries()].map(([key, trials]) => {
+    const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
+    const passRate = trials.filter((trial) => trial.status === "passed").length / trials.length;
+    return {
+      caseId: strategy ? `${caseId} (${strategy})` : caseId,
+      trials: trials.length,
+      passRate,
+      passAtK: passRate ** k,
+    };
+  });
+  return {
+    k,
+    perCase,
+    mean: perCase.length
+      ? perCase.reduce((sum, row) => sum + (row.passAtK ?? 0), 0) / perCase.length
+      : null,
+  };
+}
+
 export function summarize(results: readonly TrialResult[]) {
   return [...new Set(results.map((r) => JSON.stringify([r.caseId, r.strategy])))].map((key) => {
     const [caseId, strategy] = JSON.parse(key) as [string, string | undefined];
@@ -132,6 +177,7 @@ export function summarize(results: readonly TrialResult[]) {
       notRun: trials.filter((r) => r.status === "not-run").length,
       firstAttemptPassed: trials.find((r) => r.trial === 1)?.status === "passed",
       autonomousSuccessRate: attempted.length ? passed / attempted.length : null,
+      passAtK: passAtK(trials),
       meanLatencyMs: attempted.length
         ? Math.round(attempted.reduce((n, r) => n + r.latencyMs, 0) / attempted.length)
         : null,
