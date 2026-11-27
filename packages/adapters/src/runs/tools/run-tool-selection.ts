@@ -9,6 +9,8 @@ import {
   isBackgroundRunTrigger,
   isOwnerStartedRun,
 } from "@rakazo/core";
+import type { RolePolicy } from "@rakazo/core/node/role-policy";
+import { roleGate } from "@rakazo/core/node/role-policy";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import { selectMemoryTools } from "../../memory/memory-tools.js";
@@ -348,6 +350,20 @@ export function filterPageBrowserTools<T extends { name: string }>(
 ): T[] {
   if (pageBrowserAllowed) return tools;
   return tools.filter((tool) => !PAGE_BROWSER_TOOL_NAMES.has(tool.name));
+}
+
+/**
+ * Least privilege at plan selection: in enforce mode a bot is never offered a
+ * tool its role would refuse. Audit leaves the list intact so the gate can
+ * record what would have happened; off is unchanged.
+ */
+export function filterToolsByRole<T extends { name: string }>(
+  tools: readonly T[],
+  botId: string,
+  policy: RolePolicy,
+): T[] {
+  if (policy.mode !== "enforce") return [...tools];
+  return tools.filter((tool) => !roleGate({ botId, tool: tool.name }, policy).denied);
 }
 
 /** The fleet tools this run was offered, the same decision as tool selection. */

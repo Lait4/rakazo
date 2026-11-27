@@ -1,0 +1,281 @@
+diff --git a/docs/our-changes/0007-offer-filter.md b/docs/our-changes/0007-offer-filter.md
+new file mode 100644
+index 0000000..023246b
+--- /dev/null
++++ b/docs/our-changes/0007-offer-filter.md
+@@ -0,0 +1,51 @@
++# 0007 — أقل صلاحية من اختيار الأدوات لا من التنفيذ فقط
++
++- **التاريخ:** 2026-11-27
++- **مستوى التدخّل:** ٣ — تعديل ملفين من ملفاتهم + ملف جديد
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++في وضع `enforce` فقط، تُصفّى الأدوات **قبل أن تُعرض على النموذج**:
++
++- دالة نقية `filterToolsByRole(tools, botId, policy)` في `run-tool-selection.ts`.
++- تطبيقها في `run-assembly-capabilities.ts` على قائمة الأدوات المعروضة، وعلى خريطة أدوات
++  الموصلات التي يمكن حلّ الاسم إليها.
++- `audit` و`off` لا يتغيّران: في audit نريد أن نرى ما كان سيُرفض، فتبقى الأداة معروضة
++  ويُسجّل قرار البوابة عند ندائها.
++
++بوابة `run-tool-gate.ts` تبقى طبقةً ثانية: لو أصدرت رسالة باسم أداة مخفية،
++يمنعها فحص الدور عند التنفيذ. طبقتان، قرار واحد، ولا مسار موافقة جديد.
++
++## لماذا
++
++البحث الذي راجعناه يقول إن أقل صلاحية تبدأ من اختيار الخطة: حين لا تظهر الأداة في القائمة
++لا يستطيع النموذج أن يخطط لاستعمالها، ويصغر سطح الحقن. إخفاؤها وحده لا يكفي لأن اسمًا
++مُخترَقًا قد يُصدر رغم ذلك — لذلك بقيت البوابة.
++
++## الملفات
++
++أعاد Biome تنسيق أربعة ملفات من الرقعتين 0005 و0006 ضمن هذه الرقعة؛ لا تغيير سلوكي فيها.
++
++- `packages/adapters/src/runs/tools/run-tool-selection.ts` — إضافة `filterToolsByRole`
++- `packages/adapters/src/runs/assembly/run-assembly-capabilities.ts` — تصفية القائمة وخريطة الموصلات
++- `packages/adapters/src/runs/tools/role-tool-offer.test.ts` — جديد، ٥ اختبارات
++- `docs/our-changes/0007-offer-filter.md` (هذا الملف)
++- `docs/our-changes/INDEX.md`
++
++## كيف اختبرناه
++
++- `role-tool-offer.test.ts` + `run-tool-selection.test.ts` — **١٦/١٦**
++- `@rakazo/adapters check` (الأنواع) — ناجح
++- نتيجة المجموعة الكاملة تُحدَّث في `night-report.md` بعد انتهائها.
++
++## كيف نتراجع
++
++`RAKAZO_ROLES_MODE` إمّا `off` أو `audit` يعيد القائمة الأصلية فورًا بلا حذف كود.
++وللتراجع الكامل: `git revert` لهذا ال commit.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++نقطتا تعارض محتملتان: `run-tool-selection.ts` و`run-assembly-capabilities.ts`. التغيير
++في الأولى دالة مستقلة، وفي الثانية أربعة أسطر حول `connectorTools` و`tools`. إن غيّروا
++ترتيب التجميع، ننقل الدالة إلى ما بعد آخر قائمة نهائية.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 5ac497d..3f1315f 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -13,6 +13,7 @@
+ | 0004 | قياس النتيجة بحالة و pass^k | ٣ — تعديل ملف من ملفاتهم | `packages/testkit/src/evals/state-diff.*` · `packages/testkit/src/evals/report.ts` | مُختبَر | 2026-11-27 |
+ | 0005 | مراجعة السقف: حذف حقول ميتة، فاحص إعداد، إثبات المسار | ٣ — تعديل ملفاتنا + إعداد | `role-policy.*` · `role-policy.config.test.ts` · `run-tool-gate.test.ts` · `heartbeat.*` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
+ | 0006 | عشرون مهمة ذهبية ومشغّل قياس | ١ — ملفات جديدة | `packages/testkit/src/evals/golden-tasks.*` · `fixtures/golden-tasks.ts` | مُختبَر | 2026-11-27 |
++| 0007 | أقل صلاحية عند عرض الأدوات | ٣ — تعديل ملفين + ملف جديد | `run-tool-selection.ts` · `run-assembly-capabilities.ts` · `role-tool-offer.test.ts` | مُختبَر | 2026-11-27 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/assembly/run-assembly-capabilities.ts b/packages/adapters/src/runs/assembly/run-assembly-capabilities.ts
+index 437d079..b284c7d 100644
+--- a/packages/adapters/src/runs/assembly/run-assembly-capabilities.ts
++++ b/packages/adapters/src/runs/assembly/run-assembly-capabilities.ts
+@@ -11,6 +11,7 @@ import {
+   messagingDmSurfaceNote,
+   nonOwnerChatPrivacyBlock,
+ } from "@rakazo/core";
++import { getRolePolicy } from "@rakazo/core/node/role-policy";
+ import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
+ import { getLogger } from "@rakazo/logging";
+ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
+@@ -62,6 +63,7 @@ import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
+ import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
+ import {
+   BUILTIN_AGENT_TOOL_NAMES,
++  filterToolsByRole,
+   offersAgentConnectionTools,
+   selectBuiltinToolsForRun,
+   unavailableBuiltinToolReasons,
+@@ -786,7 +788,14 @@ export async function selectRunTools(
+     trigger: run.trigger,
+     clientNonce: run.clientNonce,
+   });
+-  const connectorTools = new Map(strategicConnectorTools.map((tool) => [tool.name, tool] as const));
++  // Our change 0007: the ceiling also decides what is offered, not only what is allowed to run.
++  // The gate in run-tool-gate.ts stays as a second layer for a runtime that emits a hidden name.
++  const rolePolicy = getRolePolicy();
++  const connectorTools = new Map(
++    filterToolsByRole(strategicConnectorTools, bot.id, rolePolicy).map(
++      (tool) => [tool.name, tool] as const,
++    ),
++  );
+   const trustLoaders = createRunTrustLoaders(deps, {
+     run,
+     runId,
+@@ -816,10 +825,13 @@ export async function selectRunTools(
+   ].reduce<string>(appendOutsideText, "");
+   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
+   // so it gets no connector tools either.
+-  const tools =
++  const tools = filterToolsByRole(
+     run.trigger === "created"
+       ? strategicBuiltins
+-      : [...strategicBuiltins, ...strategicConnectorTools];
++      : [...strategicBuiltins, ...strategicConnectorTools],
++    bot.id,
++    rolePolicy,
++  );
+   // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
+   const unavailableToolReasons = unavailableBuiltinToolReasons(
+     {
+diff --git a/packages/adapters/src/runs/tools/role-tool-offer.test.ts b/packages/adapters/src/runs/tools/role-tool-offer.test.ts
+new file mode 100644
+index 0000000..1c24354
+--- /dev/null
++++ b/packages/adapters/src/runs/tools/role-tool-offer.test.ts
+@@ -0,0 +1,60 @@
++import type { RoleMode, RolePolicy } from "@rakazo/core/node/role-policy";
++import { describe, expect, it } from "vitest";
++import { filterToolsByRole } from "./run-tool-selection.js";
++
++const tools = [
++  { name: "web_search" },
++  { name: "read_file" },
++  { name: "shell" },
++  { name: "send_email" },
++  { name: "gmail_send_email" },
++];
++
++function policy(mode: RoleMode, botId = "bot-1"): RolePolicy {
++  return {
++    mode,
++    default: "deny",
++    roles: {
++      researcher: {
++        allow: ["web_search", "read_file", "send_email"],
++        deny: ["shell"],
++      },
++    },
++    bots: { [botId]: "researcher" },
++    source: "test",
++    loadedAt: 0,
++  };
++}
++
++describe("filterToolsByRole", () => {
++  it("leaves the offered list unchanged when the ceiling is off", () => {
++    expect(filterToolsByRole(tools, "bot-1", policy("off")).map((tool) => tool.name)).toEqual(
++      tools.map((tool) => tool.name),
++    );
++  });
++
++  it("leaves the offered list unchanged in audit so denials can be recorded", () => {
++    expect(filterToolsByRole(tools, "bot-1", policy("audit")).map((tool) => tool.name)).toEqual(
++      tools.map((tool) => tool.name),
++    );
++  });
++
++  it("hides denied tools before the model sees them in enforce", () => {
++    expect(filterToolsByRole(tools, "bot-1", policy("enforce")).map((tool) => tool.name)).toEqual([
++      "web_search",
++      "read_file",
++      "send_email",
++      "gmail_send_email",
++    ]);
++  });
++
++  it("hides every tool from a bot with no role", () => {
++    expect(filterToolsByRole(tools, "unmapped", policy("enforce"))).toEqual([]);
++  });
++
++  it("does not mutate the source list", () => {
++    const before = [...tools];
++    filterToolsByRole(tools, "bot-1", policy("enforce"));
++    expect(tools.map((tool) => tool.name)).toEqual(before.map((tool) => tool.name));
++  });
++});
+diff --git a/packages/adapters/src/runs/tools/run-tool-gate.test.ts b/packages/adapters/src/runs/tools/run-tool-gate.test.ts
+index 5358c16..6b1f461 100644
+--- a/packages/adapters/src/runs/tools/run-tool-gate.test.ts
++++ b/packages/adapters/src/runs/tools/run-tool-gate.test.ts
+@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import type * as Core from "@rakazo/core";
+-import type * as Db from "@rakazo/db";
+ import { reloadRolePolicy } from "@rakazo/core/node/role-policy";
++import type * as Db from "@rakazo/db";
+ import { getLogger } from "@rakazo/logging";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { gateToolCall } from "./run-tool-gate.js";
+diff --git a/packages/adapters/src/runs/tools/run-tool-selection.ts b/packages/adapters/src/runs/tools/run-tool-selection.ts
+index 7757047..5e28ee2 100644
+--- a/packages/adapters/src/runs/tools/run-tool-selection.ts
++++ b/packages/adapters/src/runs/tools/run-tool-selection.ts
+@@ -9,6 +9,8 @@ import {
+   isBackgroundRunTrigger,
+   isOwnerStartedRun,
+ } from "@rakazo/core";
++import type { RolePolicy } from "@rakazo/core/node/role-policy";
++import { roleGate } from "@rakazo/core/node/role-policy";
+ import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+ import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
+ import { selectMemoryTools } from "../../memory/memory-tools.js";
+@@ -350,6 +352,20 @@ export function filterPageBrowserTools<T extends { name: string }>(
+   return tools.filter((tool) => !PAGE_BROWSER_TOOL_NAMES.has(tool.name));
+ }
+ 
++/**
++ * Least privilege at plan selection: in enforce mode a bot is never offered a
++ * tool its role would refuse. Audit leaves the list intact so the gate can
++ * record what would have happened; off is unchanged.
++ */
++export function filterToolsByRole<T extends { name: string }>(
++  tools: readonly T[],
++  botId: string,
++  policy: RolePolicy,
++): T[] {
++  if (policy.mode !== "enforce") return [...tools];
++  return tools.filter((tool) => !roleGate({ botId, tool: tool.name }, policy).denied);
++}
++
+ /** The fleet tools this run was offered, the same decision as tool selection. */
+ export function offeredFleetTools(tools: readonly { name: string }[]): string[] {
+   return tools.map((tool) => tool.name).filter((name) => FLEET_TOOL_NAMES_SET.has(name));
+diff --git a/packages/testkit/src/evals/golden-tasks.ts b/packages/testkit/src/evals/golden-tasks.ts
+index 84bcfce..4ff9fd2 100644
+--- a/packages/testkit/src/evals/golden-tasks.ts
++++ b/packages/testkit/src/evals/golden-tasks.ts
+@@ -9,14 +9,10 @@
+  */
+ 
+ import type { Criterion } from "./cases.js";
+-import { emptyTrial, passAtK, type TrialResult } from "./report.js";
+-import {
+-  compareState,
+-  flattenState,
+-  stateChanges,
+-  stateDiffCriteria,
+-  type StateDiffResult,
+-} from "./state-diff.js";
++import type { TrialResult } from "./report.js";
++import { emptyTrial, passAtK } from "./report.js";
++import type { StateDiffResult } from "./state-diff.js";
++import { compareState, flattenState, stateChanges, stateDiffCriteria } from "./state-diff.js";
+ 
+ export type GoldenTask = {
+   id: string;
+@@ -61,11 +57,7 @@ export type GoldenGrade = {
+ };
+ 
+ /** Grade one trial from the state it left and the tools it touched, never from its answer. */
+-export function gradeGolden(
+-  task: GoldenTask,
+-  trial: number,
+-  outcome: GoldenOutcome,
+-): GoldenGrade {
++export function gradeGolden(task: GoldenTask, trial: number, outcome: GoldenOutcome): GoldenGrade {
+   const required = stateChanges(task.before, task.after);
+   const changes = stateChanges(task.before, outcome.after);
+   const state = compareState({
+@@ -156,7 +148,8 @@ export async function runGoldenTasks(input: {
+           exactMismatch: [],
+           criteria: [{ id: "agent.completed", pass: false }],
+         };
+-        if (error instanceof Error && error.message) grade.criteria.push({ id: `agent.error`, pass: false });
++        if (error instanceof Error && error.message)
++          grade.criteria.push({ id: `agent.error`, pass: false });
+       }
+       grades.push(grade);
+       const result = emptyTrial(task.id, trial);

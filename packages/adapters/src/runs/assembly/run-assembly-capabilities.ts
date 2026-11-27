@@ -11,6 +11,7 @@ import {
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
 } from "@rakazo/core";
+import { getRolePolicy } from "@rakazo/core/node/role-policy";
 import { mayBeChannelMessage, parseComputerMode } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect.js";
@@ -62,6 +63,7 @@ import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  filterToolsByRole,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
   unavailableBuiltinToolReasons,
@@ -786,7 +788,14 @@ export async function selectRunTools(
     trigger: run.trigger,
     clientNonce: run.clientNonce,
   });
-  const connectorTools = new Map(strategicConnectorTools.map((tool) => [tool.name, tool] as const));
+  // Our change 0007: the ceiling also decides what is offered, not only what is allowed to run.
+  // The gate in run-tool-gate.ts stays as a second layer for a runtime that emits a hidden name.
+  const rolePolicy = getRolePolicy();
+  const connectorTools = new Map(
+    filterToolsByRole(strategicConnectorTools, bot.id, rolePolicy).map(
+      (tool) => [tool.name, tool] as const,
+    ),
+  );
   const trustLoaders = createRunTrustLoaders(deps, {
     run,
     runId,
@@ -816,10 +825,13 @@ export async function selectRunTools(
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.
-  const tools =
+  const tools = filterToolsByRole(
     run.trigger === "created"
       ? strategicBuiltins
-      : [...strategicBuiltins, ...strategicConnectorTools];
+      : [...strategicBuiltins, ...strategicConnectorTools],
+    bot.id,
+    rolePolicy,
+  );
   // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {

@@ -9,14 +9,10 @@
  */
 
 import type { Criterion } from "./cases.js";
-import { emptyTrial, passAtK, type TrialResult } from "./report.js";
-import {
-  compareState,
-  flattenState,
-  stateChanges,
-  stateDiffCriteria,
-  type StateDiffResult,
-} from "./state-diff.js";
+import type { TrialResult } from "./report.js";
+import { emptyTrial, passAtK } from "./report.js";
+import type { StateDiffResult } from "./state-diff.js";
+import { compareState, flattenState, stateChanges, stateDiffCriteria } from "./state-diff.js";
 
 export type GoldenTask = {
   id: string;
@@ -61,11 +57,7 @@ export type GoldenGrade = {
 };
 
 /** Grade one trial from the state it left and the tools it touched, never from its answer. */
-export function gradeGolden(
-  task: GoldenTask,
-  trial: number,
-  outcome: GoldenOutcome,
-): GoldenGrade {
+export function gradeGolden(task: GoldenTask, trial: number, outcome: GoldenOutcome): GoldenGrade {
   const required = stateChanges(task.before, task.after);
   const changes = stateChanges(task.before, outcome.after);
   const state = compareState({
@@ -156,7 +148,8 @@ export async function runGoldenTasks(input: {
           exactMismatch: [],
           criteria: [{ id: "agent.completed", pass: false }],
         };
-        if (error instanceof Error && error.message) grade.criteria.push({ id: `agent.error`, pass: false });
+        if (error instanceof Error && error.message)
+          grade.criteria.push({ id: `agent.error`, pass: false });
       }
       grades.push(grade);
       const result = emptyTrial(task.id, trial);
