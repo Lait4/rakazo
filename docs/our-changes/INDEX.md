@@ -12,6 +12,7 @@
 | 0003 | نبضة موقّعة ومراقب خارجي | ٣ — تعديل ملف من ملفاتهم | `apps/api/src/http/heartbeat.*` · `apps/api/src/app.ts` · `scripts/watch-heartbeat.mjs` | مُختبَر | 2026-11-27 |
 | 0004 | قياس النتيجة بحالة و pass^k | ٣ — تعديل ملف من ملفاتهم | `packages/testkit/src/evals/state-diff.*` · `packages/testkit/src/evals/report.ts` | مُختبَر | 2026-11-27 |
 | 0005 | مراجعة السقف: حذف حقول ميتة، فاحص إعداد، إثبات المسار | ٣ — تعديل ملفاتنا + إعداد | `role-policy.*` · `role-policy.config.test.ts` · `run-tool-gate.test.ts` · `heartbeat.*` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
+| 0006 | عشرون مهمة ذهبية ومشغّل قياس | ١ — ملفات جديدة | `packages/testkit/src/evals/golden-tasks.*` · `fixtures/golden-tasks.ts` | مُختبَر | 2026-11-27 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
