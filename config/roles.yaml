@@ -1,6 +1,9 @@
-# سقف الأدوار — ملحقنا 0002
+# سقف الأدوار — ملحقنا 0002، المنقّح في 0005.
 # لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
 # audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
+#
+# الدور سقف منع فقط: allow وdeny. الموافقات تبقى في محرك الموافقة الواحد،
+# والمال يبقى في سقف الصرف الواحد. لا نكرّر أيًا منهما هنا حتى لا ننشئ مسارًا ثانيًا.
 
 default: deny
 
@@ -21,10 +24,6 @@ roles:
       - archive_bot
       - set_child_instructions
       - set_child_bot_model
-    requires_approval:
-      - send_email
-      - schedule_create
-    daily_spend: 0
 
   researcher:
     allow:
@@ -37,8 +36,6 @@ roles:
       - send_email
       - request_purchase
       - write_file
-    requires_approval: []
-    daily_spend: 0
 
   builder:
     allow:
@@ -50,8 +47,6 @@ roles:
       - send_email
       - request_purchase
       - archive_bot
-    requires_approval: []
-    daily_spend: 0
 
   monitor:
     allow:
@@ -64,8 +59,6 @@ roles:
       - write_file
       - send_email
       - request_purchase
-    requires_approval: []
-    daily_spend: 0
 
   auditor:
     allow:
@@ -79,8 +72,6 @@ roles:
       - write_file
       - send_email
       - request_purchase
-    requires_approval: []
-    daily_spend: 0
 
 # اربط معرّفات البوتات الفعلية هنا. فارغ الآن: في وضع audit سيُسجّل كل بوت
 # كـ "بلا دور"، وهذا هو القياس المطلوب في الأسبوع ٠.

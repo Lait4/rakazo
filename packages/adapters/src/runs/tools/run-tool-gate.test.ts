@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type * as Core from "@rakazo/core";
 import type * as Db from "@rakazo/db";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { reloadRolePolicy } from "@rakazo/core/node/role-policy";
+import { getLogger } from "@rakazo/logging";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gateToolCall } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 
@@ -192,5 +197,119 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
       { kind: "fill", ref: "e2", text: "12 Rua Nova" },
     ]);
     expect(reviewOnly).toEqual([false, true]);
+  });
+});
+
+describe("gateToolCall: the role ceiling before approvals", () => {
+  let dir: string;
+  let previousMode: string | undefined;
+  let previousFile: string | undefined;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "rakazo-roles-"));
+    writeFileSync(
+      join(dir, "roles.yaml"),
+      [
+        "default: deny",
+        "roles:",
+        "  researcher:",
+        "    allow: [web_search]",
+        "    deny: [shell]",
+        "bots:",
+        "  bot-1: researcher",
+        "",
+      ].join("\n"),
+    );
+    previousMode = process.env.RAKAZO_ROLES_MODE;
+    previousFile = process.env.RAKAZO_ROLES_FILE;
+    process.env.RAKAZO_ROLES_FILE = join(dir, "roles.yaml");
+    reloadRolePolicy();
+  });
+
+  afterEach(() => {
+    if (previousMode === undefined) delete process.env.RAKAZO_ROLES_MODE;
+    else process.env.RAKAZO_ROLES_MODE = previousMode;
+    if (previousFile === undefined) delete process.env.RAKAZO_ROLES_FILE;
+    else process.env.RAKAZO_ROLES_FILE = previousFile;
+    reloadRolePolicy();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function roleCall(name: string) {
+    const args = name === "web_search" ? { query: "test" } : {};
+    const executionId = JSON.stringify(["pi-tool", "main", "role-1"]);
+    const request: ToolRequest = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route: undefined },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: name,
+      fleetSummary: undefined,
+      heldForApproval: false,
+      settingsChange: false,
+      ignoresAllowRules: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: { prisma: {} },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper" },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [], disabled: new Set<string>() },
+      state: {
+        tainted: false,
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: true }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => ({ thrown: error.message }),
+    );
+  }
+
+  it("refuses a tool outside the role before the approval engine", async () => {
+    process.env.RAKAZO_ROLES_MODE = "enforce";
+    reloadRolePolicy();
+    const outcome = await roleCall("shell");
+    expect(outcome).toMatchObject({
+      result: { error: expect.stringContaining("outside the researcher role") },
+    });
+  });
+
+  it("does not refuse a tool the role allows", async () => {
+    process.env.RAKAZO_ROLES_MODE = "enforce";
+    reloadRolePolicy();
+    const outcome = await roleCall("web_search");
+    expect(JSON.stringify(outcome)).not.toContain("role_denied");
+  });
+
+  it("records but does not refuse in audit mode", async () => {
+    process.env.RAKAZO_ROLES_MODE = "audit";
+    reloadRolePolicy();
+    const warn = vi.spyOn(getLogger(), "warn");
+    try {
+      const outcome = await roleCall("shell");
+      expect(JSON.stringify(outcome)).not.toContain("role_denied");
+      expect(warn).toHaveBeenCalledWith(
+        "role.would_deny",
+        expect.objectContaining({ "tool.name": "shell", "role.id": "researcher" }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

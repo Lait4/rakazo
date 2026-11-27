@@ -16,11 +16,14 @@ import { parse as parseYaml } from "yaml";
 
 export type RoleMode = "off" | "audit" | "enforce";
 
+/**
+ * A role is only a ceiling: it names what may run and what never may. Approvals
+ * stay in the one approval engine, and money stays in the one spending limit;
+ * duplicating either here would create a second path for the same decision.
+ */
 export type RoleDefinition = {
   allow: string[];
   deny: string[];
-  requiresApproval: string[];
-  dailySpend?: number;
 };
 
 export type RolePolicy = {
@@ -42,7 +45,6 @@ export type RoleDecision = {
   role: string | undefined;
   tool: string;
   reason: "disabled" | "unmapped-bot" | "explicit-deny" | "not-allowed" | "allowed";
-  requiresApproval: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -74,8 +76,6 @@ function parsePolicy(raw: unknown, source: string, mode: RoleMode): RolePolicy {
     roles[name] = {
       allow: asStringArray(def.allow),
       deny: asStringArray(def.deny),
-      requiresApproval: asStringArray(def.requires_approval),
-      dailySpend: typeof def.daily_spend === "number" ? def.daily_spend : undefined,
     };
   }
   const botsRaw = isRecord(root.bots) ? root.bots : {};
@@ -157,7 +157,6 @@ export function roleGate(input: RoleGateInput, policy: RolePolicy = getRolePolic
     mode: policy.mode,
     tool: input.tool,
     role: undefined as string | undefined,
-    requiresApproval: false,
   };
   if (policy.mode === "off") return { ...base, denied: false, reason: "disabled" };
   const role = policy.bots[input.botId];
@@ -165,7 +164,6 @@ export function roleGate(input: RoleGateInput, policy: RolePolicy = getRolePolic
   const def = policy.roles[role];
   base.role = role;
   if (!def) return { ...base, denied: true, reason: "not-allowed" };
-  base.requiresApproval = def.requiresApproval.some((rule) => matchesTool(rule, input.tool));
   if (def.deny.some((rule) => matchesTool(rule, input.tool)))
     return { ...base, denied: true, reason: "explicit-deny" };
   if (def.allow.length === 0) return { ...base, denied: true, reason: "not-allowed" };
@@ -189,4 +187,108 @@ export function rolePlanGate(
       .map((tool) => roleGate({ botId: input.botId, tool }, policy))
       .filter((decision) => decision.denied),
   };
+}
+
+export type RolePolicyIssue = {
+  level: "error" | "warning";
+  code:
+    | "unreadable"
+    | "default-allow"
+    | "no-bots"
+    | "unknown-role"
+    | "empty-role"
+    | "duplicate-rule"
+    | "allow-deny-conflict";
+  message: string;
+  role?: string;
+  bot?: string;
+  tool?: string;
+};
+
+/**
+ * Check the written policy against a catalogue of tool names. This proves the
+ * ceiling is well formed; it does not prove every runtime path honours it, which
+ * is what the gate's integration test is for. An error means the file cannot be
+ * trusted in enforce mode. A warning is worth reading but changes no decision.
+ */
+export function validateRolePolicy(
+  policy: RolePolicy,
+  knownTools: readonly string[],
+): RolePolicyIssue[] {
+  const issues: RolePolicyIssue[] = [];
+  if (policy.error) {
+    issues.push({
+      level: "error",
+      code: "unreadable",
+      message: `roles file is unreadable: ${policy.error}`,
+    });
+  }
+  if (policy.default !== "deny") {
+    issues.push({
+      level: policy.mode === "off" ? "warning" : "error",
+      code: "default-allow",
+      message:
+        "default must be deny: with default allow an unmapped bot gets every tool the runtime offers",
+    });
+  }
+  const botIds = Object.keys(policy.bots);
+  if (botIds.length === 0) {
+    issues.push({
+      level: "warning",
+      code: "no-bots",
+      message: "no bot is mapped to a role, so every bot is treated as unmapped",
+    });
+  }
+  for (const [botId, role] of Object.entries(policy.bots)) {
+    if (!policy.roles[role]) {
+      issues.push({
+        level: "error",
+        code: "unknown-role",
+        bot: botId,
+        role,
+        message: `bot ${botId} names role ${role}, which is not defined`,
+      });
+    }
+  }
+  for (const [role, def] of Object.entries(policy.roles)) {
+    if (def.allow.length === 0) {
+      issues.push({
+        level: "warning",
+        code: "empty-role",
+        role,
+        message: `role ${role} allows no tool, so every call is refused`,
+      });
+    }
+    for (const [kind, rules] of [
+      ["allow", def.allow],
+      ["deny", def.deny],
+    ] as const) {
+      const seen = new Set<string>();
+      for (const rule of rules) {
+        if (seen.has(rule)) {
+          issues.push({
+            level: "warning",
+            code: "duplicate-rule",
+            role,
+            message: `role ${role} lists the ${kind} rule ${rule} twice`,
+          });
+        }
+        seen.add(rule);
+      }
+    }
+    for (const tool of knownTools) {
+      const allowed = def.allow.some((rule) => matchesTool(rule, tool));
+      const denied = def.deny.some((rule) => matchesTool(rule, tool));
+      if (allowed && denied) {
+        issues.push({
+          level: "error",
+          code: "allow-deny-conflict",
+          role,
+          tool,
+          message: `role ${role} both allows and denies ${tool}; deny wins, so the allow is misleading`,
+        });
+      }
+    }
+  }
+  return issues;
 }

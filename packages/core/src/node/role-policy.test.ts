@@ -6,6 +6,7 @@ import {
   reloadRolePolicy,
   roleGate,
   rolePlanGate,
+  validateRolePolicy,
 } from "./role-policy.js";
 
 const policy = (overrides: Partial<RolePolicy> = {}): RolePolicy => ({
@@ -15,12 +16,10 @@ const policy = (overrides: Partial<RolePolicy> = {}): RolePolicy => ({
     chief: {
       allow: ["web_search", "send_email", "list_fleet"],
       deny: ["shell"],
-      requiresApproval: ["send_email"],
     },
     builder: {
       allow: ["shell", "read_file", "write_file"],
       deny: ["send_email"],
-      requiresApproval: [],
     },
   },
   bots: { "bot-chief": "chief", "bot-builder": "builder" },
@@ -71,12 +70,6 @@ describe("role ceiling", () => {
     );
   });
 
-  it("reports approval requirements without changing the decision", () => {
-    const decision = roleGate({ botId: "bot-chief", tool: "send_email" }, policy());
-    expect(decision.requiresApproval).toBe(true);
-    expect(decision.denied).toBe(false);
-  });
-
   it("checks a whole batch before any action runs", () => {
     const checked = rolePlanGate(
       { botId: "bot-builder", tools: ["read_file", "send_email"] },
@@ -104,5 +97,44 @@ describe("role ceiling", () => {
       else process.env.RAKAZO_ROLES_FILE = previousFile;
       reloadRolePolicy();
     }
+  });
+});
+
+describe("role policy validation", () => {
+  it("reports a bot mapped to a role that does not exist", () => {
+    const issues = validateRolePolicy(policy({ bots: { "bot-chief": "ghost" } }), ["web_search"]);
+    expect(issues).toContainEqual(
+      expect.objectContaining({ level: "error", code: "unknown-role", bot: "bot-chief" }),
+    );
+  });
+
+  it("treats default allow as an error when the ceiling is active", () => {
+    const issues = validateRolePolicy(policy({ default: "allow" }), ["web_search"]);
+    expect(issues).toContainEqual(
+      expect.objectContaining({ level: "error", code: "default-allow" }),
+    );
+  });
+
+  it("reports a tool the role both allows and denies", () => {
+    const conflict = policy();
+    conflict.roles.builder?.allow.push("send_email");
+    const issues = validateRolePolicy(conflict, ["send_email"]);
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: "allow-deny-conflict",
+        role: "builder",
+        tool: "send_email",
+      }),
+    );
+  });
+
+  it("accepts a well-formed policy without errors", () => {
+    const issues = validateRolePolicy(policy(), ["web_search", "send_email", "shell"]);
+    expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
+  });
+
+  it("warns when no bot is mapped", () => {
+    const issues = validateRolePolicy(policy({ bots: {} }), ["web_search"]);
+    expect(issues).toContainEqual(expect.objectContaining({ level: "warning", code: "no-bots" }));
   });
 });

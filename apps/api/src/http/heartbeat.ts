@@ -101,6 +101,9 @@ export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
       lastModelUses,
       diskFreePct: diskFreePercent(),
       roleMode: rolePolicy.mode,
+      // Counts only: enough to see that the ceiling file loaded, never a role or bot name.
+      roleRoles: Object.keys(rolePolicy.roles).length,
+      roleBots: Object.keys(rolePolicy.bots).length,
     };
     if (rolePolicy.error) body.roleError = "config-unreadable";
     const key = process.env.RAKAZO_HEARTBEAT_KEY;

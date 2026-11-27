@@ -1,0 +1,614 @@
+diff --git a/apps/api/src/http/heartbeat.test.ts b/apps/api/src/http/heartbeat.test.ts
+index 9b64ddc..c12c499 100644
+--- a/apps/api/src/http/heartbeat.test.ts
++++ b/apps/api/src/http/heartbeat.test.ts
+@@ -31,6 +31,9 @@ describe("heartbeat route", () => {
+       lastRunAt: "2026-11-27T01:02:03.000Z",
+       lastModelUses: [{ provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" }],
+     });
++    expect(typeof body.roleMode).toBe("string");
++    expect(typeof body.roleRoles).toBe("number");
++    expect(typeof body.roleBots).toBe("number");
+     const signature = body.sig;
+     expect(typeof signature).toBe("string");
+     delete body.sig;
+diff --git a/apps/api/src/http/heartbeat.ts b/apps/api/src/http/heartbeat.ts
+index f0127c4..5ff542f 100644
+--- a/apps/api/src/http/heartbeat.ts
++++ b/apps/api/src/http/heartbeat.ts
+@@ -101,6 +101,9 @@ export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
+       lastModelUses,
+       diskFreePct: diskFreePercent(),
+       roleMode: rolePolicy.mode,
++      // Counts only: enough to see that the ceiling file loaded, never a role or bot name.
++      roleRoles: Object.keys(rolePolicy.roles).length,
++      roleBots: Object.keys(rolePolicy.bots).length,
+     };
+     if (rolePolicy.error) body.roleError = "config-unreadable";
+     const key = process.env.RAKAZO_HEARTBEAT_KEY;
+diff --git a/config/roles.yaml b/config/roles.yaml
+index 8897691..b5566f3 100644
+--- a/config/roles.yaml
++++ b/config/roles.yaml
+@@ -1,6 +1,9 @@
+-# سقف الأدوار — ملحقنا 0002
++# سقف الأدوار — ملحقنا 0002، المنقّح في 0005.
+ # لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
+ # audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
++#
++# الدور سقف منع فقط: allow وdeny. الموافقات تبقى في محرك الموافقة الواحد،
++# والمال يبقى في سقف الصرف الواحد. لا نكرّر أيًا منهما هنا حتى لا ننشئ مسارًا ثانيًا.
+ 
+ default: deny
+ 
+@@ -21,10 +24,6 @@ roles:
+       - archive_bot
+       - set_child_instructions
+       - set_child_bot_model
+-    requires_approval:
+-      - send_email
+-      - schedule_create
+-    daily_spend: 0
+ 
+   researcher:
+     allow:
+@@ -37,8 +36,6 @@ roles:
+       - send_email
+       - request_purchase
+       - write_file
+-    requires_approval: []
+-    daily_spend: 0
+ 
+   builder:
+     allow:
+@@ -50,8 +47,6 @@ roles:
+       - send_email
+       - request_purchase
+       - archive_bot
+-    requires_approval: []
+-    daily_spend: 0
+ 
+   monitor:
+     allow:
+@@ -64,8 +59,6 @@ roles:
+       - write_file
+       - send_email
+       - request_purchase
+-    requires_approval: []
+-    daily_spend: 0
+ 
+   auditor:
+     allow:
+@@ -79,8 +72,6 @@ roles:
+       - write_file
+       - send_email
+       - request_purchase
+-    requires_approval: []
+-    daily_spend: 0
+ 
+ # اربط معرّفات البوتات الفعلية هنا. فارغ الآن: في وضع audit سيُسجّل كل بوت
+ # كـ "بلا دور"، وهذا هو القياس المطلوب في الأسبوع ٠.
+diff --git a/docs/our-changes/0002-role-ceiling.md b/docs/our-changes/0002-role-ceiling.md
+index c7664b0..9ae4328 100644
+--- a/docs/our-changes/0002-role-ceiling.md
++++ b/docs/our-changes/0002-role-ceiling.md
+@@ -51,6 +51,9 @@
+ **ما لم يُختبر:** لم نُشغّل راكازو نفسها بالوضع `audit`؛ لم نتحقق من أن كل مسار أداة يمرّ عبر
+ `gateToolCall` (أدوات الحاسوب والمشرف قد يكون لها مسار جانبي). هذا هو قياس الأسبوع ٠.
+ 
++> **تنقيح 0005:** حُذف الحقلان `requires_approval` و`daily_spend` لأنهما لم يُنفَّذا قط؛
++> الدور الآن سقف منع فقط. أُضيف فاحص للإعداد وإثبات على مستوى البوابة. راجع `0005-ceiling-audit.md`.
++
+ ## كيف نتراجع
+ 
+ `RAKAZO_ROLES_MODE=off` (أو حذف المتغيّر) يعيد السلوك الأصلي فورًا بلا حذف كود ولا migration.
+diff --git a/docs/our-changes/0005-ceiling-audit.md b/docs/our-changes/0005-ceiling-audit.md
+new file mode 100644
+index 0000000..1bbe844
+--- /dev/null
++++ b/docs/our-changes/0005-ceiling-audit.md
+@@ -0,0 +1,72 @@
++# 0005 — مراجعة السقف: حذف الحقول الميتة، فاحص الإعداد، وإثبات المسار
++
++- **التاريخ:** 2026-11-27
++- **مستوى التدخّل:** ٣ — تعديل ملفاتنا + ملف إعداد
++- **الحالة:** مُختبَر
++- **مراجعة لـ:** 0002 و0003
++
++## ماذا يتغيّر
++
++١. **حذف حقلين لم يُنفَّذا قط:** `requires_approval` و`daily_spend` كانا يُقرآن من `roles.yaml`
++   ويظهران في نوع البيانات، لكن لا قرار واحدًا استخدمهما. وجودهما كان يوحي بسقف موافقة وسقف مال
++   داخل الدور، بينما الحقيقة أن الموافقة تتم في محركها وحده، والمال في سقف الصرف وحده.
++   الدور الآن **سقف منع فقط**: `allow` و`deny`.
++
++٢. **فاحص سقف جديد** `validateRolePolicy(policy, knownTools)` في `role-policy.ts` يكشف قبل التشغيل:
++   ملف غير مقروء، `default: allow` (البوت غير المرتبط يأخذ كل شيء)، بوت يشير إلى دور غير معرَّف،
++   دور بلا أدوات، قاعدة مكررة، وأداة مذكورة في `allow` و`deny` معًا (الرفض يفوز، فالسماح مضلِّل).
++
++٣. **إثبات على مستوى البوابة** في `run-tool-gate.test.ts`: في `enforce` تُرفض `shell` قبل محرك
++   الموافقة برسالة تذكر الدور؛ في `audit` تُسجَّل ولا تُرفض؛ والأداة المسموحة `web_search` تمرّ.
++
++٤. **اختبار على الملف الحقيقي** في `role-policy.config.test.ts`: يقرأ `config/roles.yaml` ويحقن
++   قائمة `BUILTIN_AGENT_TOOL_NAMES` الفعلية، ويؤكد عدم وجود أخطاء وعدم عودة الحقلين الميتين.
++
++٥. **النبضة** تعرض الآن `roleRoles` و`roleBots` — عددان فقط، بلا أسماء — ليتبيّن أن الملف حُمِل فعلًا.
++
++## لماذا
++
++مبدأ «نظام واحد متماسك» يمنع نسخة ثانية من الموافقة أو من سقف الصرف داخل الأدوار: نسختان
++تختلفان بصمت. كما أن فاحص الإعداد يمنع خطأً كتابيًا في اسم دور يبدو صحيحًا حتى يعمل البوت.
++
++## خريطة مسارات الأدوات (نتيجة البحث)
++
++| المسار | هل يمرّ بـ`gateToolCall` | الدليل |
++|---|---|---|
++| نداء أداة من النموذج | نعم | `applyTool` ← `dispatchTool` ← `gateToolCall`، ولا منادٍ آخر لـ`applyTool` سوى `run-turn-tools.ts` و`run-model-turn.ts` |
++| أدوات الحاسوب والصفحة والطرفية | نعم | كلها داخل خريطة `TOOL_HANDLERS` التي لا تُستدعى إلا بعد البوابة |
++| الوكلاء الفرعيون | نعم | تشغيلهم `trigger: "helper"` في نفس المنفّذ ودورة الأدوات |
++| الروتينات | نعم | اختصار `ownerComputerRoutine` يتخطّى معالجة `update_bot` فقط، ثم يدخل `dispatchTool` |
++| أدوات الموصلات / MCP | نعم | تمرّ باسم `connectorTool` داخل نفس البوابة، وتُفحص الأفعال المعلنة في الدفعات |
++
++**ما لم يُتحقق:** إجراءات وكيل سحابي (`cloud_agent_*`) تُنفَّذ في طرف بعيد خارج هذه العملية؛
++لا يمكن إثبات سقفنا داخلها. لم نختبر مسارًا حيًّا بـ`audit` على الحاويات الشغّالة.
++
++## الملفات
++
++- `packages/core/src/node/role-policy.ts` — حذف الحقلين، إضافة `validateRolePolicy`
++- `packages/core/src/node/role-policy.test.ts` — ١٣ اختبارًا (بدل ٩)
++- `config/roles.yaml` — إزالة الحقلين + تعليق يوضح مكان الموافقة والمال
++- `packages/adapters/src/runs/tools/run-tool-gate.test.ts` — ٣ اختبارات تكامل للبوابة
++- `packages/adapters/src/runs/tools/role-policy.config.test.ts` — جديد، اختباران على الملف الحقيقي
++- `apps/api/src/http/heartbeat.ts` واختباره — حقلان رقميان جديدان
++- `docs/our-changes/0002-role-ceiling.md` — سطر إحالة إلى هذه المراجعة
++- `docs/our-changes/INDEX.md` — سطر جديد
++
++## كيف اختبرناه
++
++- `core/role-policy.test.ts` — **١٣/١٣**
++- `adapters/run-tool-gate.test.ts` + `role-policy.config.test.ts` — **١١/١١**
++- `api/heartbeat.test.ts` — **٢/٢** (التوقيع ما زال صحيحًا بعد الحقلين الجديدين)
++- `pnpm checks` — **١٦٩/١٦٩**
++- `check` للأنواع في core وadapters وapi — ناجح
++
++## كيف نتراجع
++
++`git revert` لهذا ال commit وحده يعيد الحقلين الميتين والفاحص إلى ما كانوا عليه؛ لا يوجد
++تغيير قاعدة بيانات ولا متغيّر بيئة جديد.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++الفاحص جديد بالكامل داخل ملفنا، فلا تعارض. أخطر نقطة هي `run-tool-gate.test.ts`: إن غيّروا
++شكل `ToolRequest`، نحدّث كائن الاختبار فقط. `heartbeat.ts` تغييره سطران.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index f645aac..0c9d9d4 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -11,6 +11,7 @@
+ | 0002 | سقف الدور قبل قرار الموافقة | ٣ — تعديل ملف من ملفاتهم | `packages/core/src/node/role-policy.*` · `packages/adapters/src/runs/tools/run-tool-gate.ts` · `packages/core/package.json` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
+ | 0003 | نبضة موقّعة ومراقب خارجي | ٣ — تعديل ملف من ملفاتهم | `apps/api/src/http/heartbeat.*` · `apps/api/src/app.ts` · `scripts/watch-heartbeat.mjs` | مُختبَر | 2026-11-27 |
+ | 0004 | قياس النتيجة بحالة و pass^k | ٣ — تعديل ملف من ملفاتهم | `packages/testkit/src/evals/state-diff.*` · `packages/testkit/src/evals/report.ts` | مُختبَر | 2026-11-27 |
++| 0005 | مراجعة السقف: حذف حقول ميتة، فاحص إعداد، إثبات المسار | ٣ — تعديل ملفاتنا + إعداد | `role-policy.*` · `role-policy.config.test.ts` · `run-tool-gate.test.ts` · `heartbeat.*` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/tools/role-policy.config.test.ts b/packages/adapters/src/runs/tools/role-policy.config.test.ts
+new file mode 100644
+index 0000000..7ed758b
+--- /dev/null
++++ b/packages/adapters/src/runs/tools/role-policy.config.test.ts
+@@ -0,0 +1,36 @@
++import { readFileSync } from "node:fs";
++import { fileURLToPath } from "node:url";
++import { getRolePolicy, reloadRolePolicy, validateRolePolicy } from "@rakazo/core/node/role-policy";
++import { afterEach, describe, expect, it } from "vitest";
++import { BUILTIN_AGENT_TOOL_NAMES } from "./run-tool-selection.js";
++
++const rolesFile = fileURLToPath(new URL("../../../../../config/roles.yaml", import.meta.url));
++const previousMode = process.env.RAKAZO_ROLES_MODE;
++const previousFile = process.env.RAKAZO_ROLES_FILE;
++
++afterEach(() => {
++  if (previousMode === undefined) delete process.env.RAKAZO_ROLES_MODE;
++  else process.env.RAKAZO_ROLES_MODE = previousMode;
++  if (previousFile === undefined) delete process.env.RAKAZO_ROLES_FILE;
++  else process.env.RAKAZO_ROLES_FILE = previousFile;
++  reloadRolePolicy();
++});
++
++describe("shipped roles.yaml", () => {
++  it("loads and passes the ceiling check against the real builtin tool catalogue", () => {
++    process.env.RAKAZO_ROLES_MODE = "audit";
++    process.env.RAKAZO_ROLES_FILE = rolesFile;
++    reloadRolePolicy();
++    const policy = getRolePolicy();
++    expect(policy.error).toBeUndefined();
++    expect(Object.keys(policy.roles).length).toBeGreaterThan(0);
++    const issues = validateRolePolicy(policy, [...BUILTIN_AGENT_TOOL_NAMES]);
++    expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
++  });
++
++  it("does not reintroduce the two fields that were never enforced", () => {
++    const raw = readFileSync(rolesFile, "utf8");
++    expect(raw).not.toContain("requires_approval");
++    expect(raw).not.toContain("daily_spend");
++  });
++});
+diff --git a/packages/adapters/src/runs/tools/run-tool-gate.test.ts b/packages/adapters/src/runs/tools/run-tool-gate.test.ts
+index 2caa08f..5358c16 100644
+--- a/packages/adapters/src/runs/tools/run-tool-gate.test.ts
++++ b/packages/adapters/src/runs/tools/run-tool-gate.test.ts
+@@ -1,6 +1,11 @@
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
+ import type * as Core from "@rakazo/core";
+ import type * as Db from "@rakazo/db";
+-import { beforeEach, describe, expect, it, vi } from "vitest";
++import { reloadRolePolicy } from "@rakazo/core/node/role-policy";
++import { getLogger } from "@rakazo/logging";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { gateToolCall } from "./run-tool-gate.js";
+ import type { ToolRequest } from "./run-tool-request.js";
+ 
+@@ -194,3 +199,117 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
+     expect(reviewOnly).toEqual([false, true]);
+   });
+ });
++
++describe("gateToolCall: the role ceiling before approvals", () => {
++  let dir: string;
++  let previousMode: string | undefined;
++  let previousFile: string | undefined;
++
++  beforeEach(() => {
++    dir = mkdtempSync(join(tmpdir(), "rakazo-roles-"));
++    writeFileSync(
++      join(dir, "roles.yaml"),
++      [
++        "default: deny",
++        "roles:",
++        "  researcher:",
++        "    allow: [web_search]",
++        "    deny: [shell]",
++        "bots:",
++        "  bot-1: researcher",
++        "",
++      ].join("\n"),
++    );
++    previousMode = process.env.RAKAZO_ROLES_MODE;
++    previousFile = process.env.RAKAZO_ROLES_FILE;
++    process.env.RAKAZO_ROLES_FILE = join(dir, "roles.yaml");
++    reloadRolePolicy();
++  });
++
++  afterEach(() => {
++    if (previousMode === undefined) delete process.env.RAKAZO_ROLES_MODE;
++    else process.env.RAKAZO_ROLES_MODE = previousMode;
++    if (previousFile === undefined) delete process.env.RAKAZO_ROLES_FILE;
++    else process.env.RAKAZO_ROLES_FILE = previousFile;
++    reloadRolePolicy();
++    rmSync(dir, { recursive: true, force: true });
++  });
++
++  function roleCall(name: string) {
++    const args = name === "web_search" ? { query: "test" } : {};
++    const executionId = JSON.stringify(["pi-tool", "main", "role-1"]);
++    const request: ToolRequest = {
++      name,
++      args,
++      executionId,
++      connectorCall: { tool: name, args, executionId, route: undefined },
++      effectRequest: args,
++      resolvedTool: undefined,
++      catalogRemapped: false,
++      nextApprovedTool: undefined,
++      approvedEffectKey: undefined,
++      replayEffectToolName: name,
++      fleetSummary: undefined,
++      heldForApproval: false,
++      settingsChange: false,
++      ignoresAllowRules: false,
++      purchase: undefined,
++      cardUse: undefined,
++      loginUse: undefined,
++    };
++    const ctx = {
++      deps: { prisma: {} },
++      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
++      runId: "run-1",
++      bot: { id: "bot-1", name: "Helper" },
++      thread: { id: "thread-1" },
++      context: { signal: new AbortController().signal },
++      source: { ownerStartedRun: true },
++      tools: { connector: new Map(), connectedPlugins: [], disabled: new Set<string>() },
++      state: {
++        tainted: false,
++        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
++      },
++      trust: {
++        loadApprovalRules: async () => [],
++        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: true }),
++      },
++    };
++    return gateToolCall(ctx as never, request, undefined).then(
++      (outcome) => outcome,
++      (error: Error) => ({ thrown: error.message }),
++    );
++  }
++
++  it("refuses a tool outside the role before the approval engine", async () => {
++    process.env.RAKAZO_ROLES_MODE = "enforce";
++    reloadRolePolicy();
++    const outcome = await roleCall("shell");
++    expect(outcome).toMatchObject({
++      result: { error: expect.stringContaining("outside the researcher role") },
++    });
++  });
++
++  it("does not refuse a tool the role allows", async () => {
++    process.env.RAKAZO_ROLES_MODE = "enforce";
++    reloadRolePolicy();
++    const outcome = await roleCall("web_search");
++    expect(JSON.stringify(outcome)).not.toContain("role_denied");
++  });
++
++  it("records but does not refuse in audit mode", async () => {
++    process.env.RAKAZO_ROLES_MODE = "audit";
++    reloadRolePolicy();
++    const warn = vi.spyOn(getLogger(), "warn");
++    try {
++      const outcome = await roleCall("shell");
++      expect(JSON.stringify(outcome)).not.toContain("role_denied");
++      expect(warn).toHaveBeenCalledWith(
++        "role.would_deny",
++        expect.objectContaining({ "tool.name": "shell", "role.id": "researcher" }),
++      );
++    } finally {
++      warn.mockRestore();
++    }
++  });
++});
+diff --git a/packages/core/src/node/role-policy.test.ts b/packages/core/src/node/role-policy.test.ts
+index 72d3a51..7766fb7 100644
+--- a/packages/core/src/node/role-policy.test.ts
++++ b/packages/core/src/node/role-policy.test.ts
+@@ -6,6 +6,7 @@ import {
+   reloadRolePolicy,
+   roleGate,
+   rolePlanGate,
++  validateRolePolicy,
+ } from "./role-policy.js";
+ 
+ const policy = (overrides: Partial<RolePolicy> = {}): RolePolicy => ({
+@@ -15,12 +16,10 @@ const policy = (overrides: Partial<RolePolicy> = {}): RolePolicy => ({
+     chief: {
+       allow: ["web_search", "send_email", "list_fleet"],
+       deny: ["shell"],
+-      requiresApproval: ["send_email"],
+     },
+     builder: {
+       allow: ["shell", "read_file", "write_file"],
+       deny: ["send_email"],
+-      requiresApproval: [],
+     },
+   },
+   bots: { "bot-chief": "chief", "bot-builder": "builder" },
+@@ -71,12 +70,6 @@ describe("role ceiling", () => {
+     );
+   });
+ 
+-  it("reports approval requirements without changing the decision", () => {
+-    const decision = roleGate({ botId: "bot-chief", tool: "send_email" }, policy());
+-    expect(decision.requiresApproval).toBe(true);
+-    expect(decision.denied).toBe(false);
+-  });
+-
+   it("checks a whole batch before any action runs", () => {
+     const checked = rolePlanGate(
+       { botId: "bot-builder", tools: ["read_file", "send_email"] },
+@@ -106,3 +99,42 @@ describe("role ceiling", () => {
+     }
+   });
+ });
++
++describe("role policy validation", () => {
++  it("reports a bot mapped to a role that does not exist", () => {
++    const issues = validateRolePolicy(policy({ bots: { "bot-chief": "ghost" } }), ["web_search"]);
++    expect(issues).toContainEqual(
++      expect.objectContaining({ level: "error", code: "unknown-role", bot: "bot-chief" }),
++    );
++  });
++
++  it("treats default allow as an error when the ceiling is active", () => {
++    const issues = validateRolePolicy(policy({ default: "allow" }), ["web_search"]);
++    expect(issues).toContainEqual(
++      expect.objectContaining({ level: "error", code: "default-allow" }),
++    );
++  });
++
++  it("reports a tool the role both allows and denies", () => {
++    const conflict = policy();
++    conflict.roles.builder?.allow.push("send_email");
++    const issues = validateRolePolicy(conflict, ["send_email"]);
++    expect(issues).toContainEqual(
++      expect.objectContaining({
++        code: "allow-deny-conflict",
++        role: "builder",
++        tool: "send_email",
++      }),
++    );
++  });
++
++  it("accepts a well-formed policy without errors", () => {
++    const issues = validateRolePolicy(policy(), ["web_search", "send_email", "shell"]);
++    expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
++  });
++
++  it("warns when no bot is mapped", () => {
++    const issues = validateRolePolicy(policy({ bots: {} }), ["web_search"]);
++    expect(issues).toContainEqual(expect.objectContaining({ level: "warning", code: "no-bots" }));
++  });
++});
+diff --git a/packages/core/src/node/role-policy.ts b/packages/core/src/node/role-policy.ts
+index 906acb4..0fb7b0b 100644
+--- a/packages/core/src/node/role-policy.ts
++++ b/packages/core/src/node/role-policy.ts
+@@ -16,11 +16,14 @@ import { parse as parseYaml } from "yaml";
+ 
+ export type RoleMode = "off" | "audit" | "enforce";
+ 
++/**
++ * A role is only a ceiling: it names what may run and what never may. Approvals
++ * stay in the one approval engine, and money stays in the one spending limit;
++ * duplicating either here would create a second path for the same decision.
++ */
+ export type RoleDefinition = {
+   allow: string[];
+   deny: string[];
+-  requiresApproval: string[];
+-  dailySpend?: number;
+ };
+ 
+ export type RolePolicy = {
+@@ -42,7 +45,6 @@ export type RoleDecision = {
+   role: string | undefined;
+   tool: string;
+   reason: "disabled" | "unmapped-bot" | "explicit-deny" | "not-allowed" | "allowed";
+-  requiresApproval: boolean;
+ };
+ 
+ function isRecord(value: unknown): value is Record<string, unknown> {
+@@ -74,8 +76,6 @@ function parsePolicy(raw: unknown, source: string, mode: RoleMode): RolePolicy {
+     roles[name] = {
+       allow: asStringArray(def.allow),
+       deny: asStringArray(def.deny),
+-      requiresApproval: asStringArray(def.requires_approval),
+-      dailySpend: typeof def.daily_spend === "number" ? def.daily_spend : undefined,
+     };
+   }
+   const botsRaw = isRecord(root.bots) ? root.bots : {};
+@@ -157,7 +157,6 @@ export function roleGate(input: RoleGateInput, policy: RolePolicy = getRolePolic
+     mode: policy.mode,
+     tool: input.tool,
+     role: undefined as string | undefined,
+-    requiresApproval: false,
+   };
+   if (policy.mode === "off") return { ...base, denied: false, reason: "disabled" };
+   const role = policy.bots[input.botId];
+@@ -165,7 +164,6 @@ export function roleGate(input: RoleGateInput, policy: RolePolicy = getRolePolic
+   const def = policy.roles[role];
+   base.role = role;
+   if (!def) return { ...base, denied: true, reason: "not-allowed" };
+-  base.requiresApproval = def.requiresApproval.some((rule) => matchesTool(rule, input.tool));
+   if (def.deny.some((rule) => matchesTool(rule, input.tool)))
+     return { ...base, denied: true, reason: "explicit-deny" };
+   if (def.allow.length === 0) return { ...base, denied: true, reason: "not-allowed" };
+@@ -190,3 +188,107 @@ export function rolePlanGate(
+       .filter((decision) => decision.denied),
+   };
+ }
++
++export type RolePolicyIssue = {
++  level: "error" | "warning";
++  code:
++    | "unreadable"
++    | "default-allow"
++    | "no-bots"
++    | "unknown-role"
++    | "empty-role"
++    | "duplicate-rule"
++    | "allow-deny-conflict";
++  message: string;
++  role?: string;
++  bot?: string;
++  tool?: string;
++};
++
++/**
++ * Check the written policy against a catalogue of tool names. This proves the
++ * ceiling is well formed; it does not prove every runtime path honours it, which
++ * is what the gate's integration test is for. An error means the file cannot be
++ * trusted in enforce mode. A warning is worth reading but changes no decision.
++ */
++export function validateRolePolicy(
++  policy: RolePolicy,
++  knownTools: readonly string[],
++): RolePolicyIssue[] {
++  const issues: RolePolicyIssue[] = [];
++  if (policy.error) {
++    issues.push({
++      level: "error",
++      code: "unreadable",
++      message: `roles file is unreadable: ${policy.error}`,
++    });
++  }
++  if (policy.default !== "deny") {
++    issues.push({
++      level: policy.mode === "off" ? "warning" : "error",
++      code: "default-allow",
++      message:
++        "default must be deny: with default allow an unmapped bot gets every tool the runtime offers",
++    });
++  }
++  const botIds = Object.keys(policy.bots);
++  if (botIds.length === 0) {
++    issues.push({
++      level: "warning",
++      code: "no-bots",
++      message: "no bot is mapped to a role, so every bot is treated as unmapped",
++    });
++  }
++  for (const [botId, role] of Object.entries(policy.bots)) {
++    if (!policy.roles[role]) {
++      issues.push({
++        level: "error",
++        code: "unknown-role",
++        bot: botId,
++        role,
++        message: `bot ${botId} names role ${role}, which is not defined`,
++      });
++    }
++  }
++  for (const [role, def] of Object.entries(policy.roles)) {
++    if (def.allow.length === 0) {
++      issues.push({
++        level: "warning",
++        code: "empty-role",
++        role,
++        message: `role ${role} allows no tool, so every call is refused`,
++      });
++    }
++    for (const [kind, rules] of [
++      ["allow", def.allow],
++      ["deny", def.deny],
++    ] as const) {
++      const seen = new Set<string>();
++      for (const rule of rules) {
++        if (seen.has(rule)) {
++          issues.push({
++            level: "warning",
++            code: "duplicate-rule",
++            role,
++            message: `role ${role} lists the ${kind} rule ${rule} twice`,
++          });
++        }
++        seen.add(rule);
++      }
++    }
++    for (const tool of knownTools) {
++      const allowed = def.allow.some((rule) => matchesTool(rule, tool));
++      const denied = def.deny.some((rule) => matchesTool(rule, tool));
++      if (allowed && denied) {
++        issues.push({
++          level: "error",
++          code: "allow-deny-conflict",
++          role,
++          tool,
++          message: `role ${role} both allows and denies ${tool}; deny wins, so the allow is misleading`,
++        });
++      }
++    }
++  }
++  return issues;
++}

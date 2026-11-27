@@ -31,6 +31,9 @@ describe("heartbeat route", () => {
       lastRunAt: "2026-11-27T01:02:03.000Z",
       lastModelUses: [{ provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" }],
     });
+    expect(typeof body.roleMode).toBe("string");
+    expect(typeof body.roleRoles).toBe("number");
+    expect(typeof body.roleBots).toBe("number");
     const signature = body.sig;
     expect(typeof signature).toBe("string");
     delete body.sig;
