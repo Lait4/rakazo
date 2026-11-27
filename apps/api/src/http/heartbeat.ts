@@ -1,0 +1,111 @@
+/**
+ * Signed, keyless heartbeat — our change 0003.
+ *
+ * `/health` is a constant liveness body and `/ready` only probes the database. This
+ * route publishes the few numbers an external watcher needs, and nothing else: no
+ * names, no message text, no secrets, no file paths. The watcher needs no account;
+ * it only reads the document and notices when it stops changing.
+ */
+
+import { createHmac, randomUUID } from "node:crypto";
+import { statfsSync } from "node:fs";
+import { getRolePolicy } from "@rakazo/core/node/role-policy";
+import type { PrismaClient } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { Hono } from "hono";
+import { databaseProbe } from "./health.js";
+
+const bootId = randomUUID();
+const DATABASE_CHECK_TIMEOUT_MS = 1500;
+
+/** A hung probe counts as down; never let a heartbeat request hang forever. */
+async function databaseUp(check: () => Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(check)
+        .then(
+          () => true,
+          () => false,
+        ),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), DATABASE_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export type ModelUse = { provider: string; model: string; at: string };
+
+export type HeartbeatDeps = {
+  database: () => Promise<unknown>;
+  lastCompletedRun: () => Promise<Date | null>;
+  /** Provider/model, never a credential id or secret. */
+  lastModelUses: () => Promise<ModelUse[]>;
+};
+
+function diskFreePercent(): number | null {
+  try {
+    const stats = statfsSync(process.cwd());
+    const total = BigInt(stats.blocks) * BigInt(stats.bsize);
+    if (total === 0n) return null;
+    return Number((BigInt(stats.bavail) * 100n) / total);
+  } catch {
+    return null;
+  }
+}
+
+export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
+  return {
+    database: databaseProbe(prisma),
+    lastCompletedRun: async () =>
+      (
+        await prisma.run.findFirst({
+          where: { status: "completed" },
+          orderBy: { completedAt: "desc" },
+          select: { completedAt: true },
+        })
+      )?.completedAt ?? null,
+    lastModelUses: async () =>
+      (
+        await prisma.usageRecord.groupBy({
+          by: ["provider", "model"],
+          _max: { createdAt: true },
+        })
+      ).map((row) => ({
+        provider: row.provider,
+        model: row.model,
+        at: (row._max.createdAt ?? new Date(0)).toISOString(),
+      })),
+  };
+}
+
+export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
+  const app = new Hono();
+  app.get("/heartbeat", async (c) => {
+    const [dbOk, lastRun, lastModelUses] = await Promise.all([
+      databaseUp(deps.database),
+      bestEffort("heartbeat.lastCompletedRun", deps.lastCompletedRun()),
+      bestEffort("heartbeat.lastModelUses", deps.lastModelUses()),
+    ]);
+    const rolePolicy = getRolePolicy();
+    const body: Record<string, unknown> = {
+      v: 1,
+      ts: Date.now(),
+      boot: bootId,
+      db: dbOk,
+      lastRunAt: lastRun ? lastRun.toISOString() : null,
+      lastModelUses,
+      diskFreePct: diskFreePercent(),
+      roleMode: rolePolicy.mode,
+    };
+    if (rolePolicy.error) body.roleError = "config-unreadable";
+    const key = process.env.RAKAZO_HEARTBEAT_KEY;
+    body.sig = key ? createHmac("sha256", key).update(JSON.stringify(body)).digest("hex") : null;
+    return c.json(body);
+  });
+  return app;
+}

@@ -1,0 +1,362 @@
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+index a1dd129..13fe053 100644
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -141,6 +141,7 @@ import {
+   withClientIp,
+ } from "./http/client-ip.js";
+ import { databaseProbe, healthRoutes } from "./http/health.js";
++import { heartbeatDeps, heartbeatRoutes } from "./http/heartbeat.js";
+ import { startHourlySweep } from "./http/hourly-sweep.js";
+ import { trackInFlightRequests } from "./http/in-flight-requests.js";
+ import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
+@@ -939,6 +940,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
+       databaseProbe(prisma),
+     ),
+   );
++  app.route("/", heartbeatRoutes(heartbeatDeps(prisma)));
+ 
+   let stopped: Promise<void> | undefined;
+   return {
+diff --git a/apps/api/src/http/heartbeat.test.ts b/apps/api/src/http/heartbeat.test.ts
+new file mode 100644
+index 0000000..9b64ddc
+--- /dev/null
++++ b/apps/api/src/http/heartbeat.test.ts
+@@ -0,0 +1,62 @@
++import { createHmac } from "node:crypto";
++import { afterEach, describe, expect, it } from "vitest";
++import type { HeartbeatDeps } from "./heartbeat.js";
++import { heartbeatRoutes } from "./heartbeat.js";
++
++const originalKey = process.env.RAKAZO_HEARTBEAT_KEY;
++
++afterEach(() => {
++  if (originalKey === undefined) delete process.env.RAKAZO_HEARTBEAT_KEY;
++  else process.env.RAKAZO_HEARTBEAT_KEY = originalKey;
++});
++
++const deps = (overrides: Partial<HeartbeatDeps> = {}): HeartbeatDeps => ({
++  database: async () => true,
++  lastCompletedRun: async () => new Date("2026-11-27T01:02:03.000Z"),
++  lastModelUses: async () => [
++    { provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" },
++  ],
++  ...overrides,
++});
++
++describe("heartbeat route", () => {
++  it("publishes numbers only and signs them when a key is configured", async () => {
++    process.env.RAKAZO_HEARTBEAT_KEY = "test-signing-key";
++    const response = await heartbeatRoutes(deps()).request("/heartbeat");
++    expect(response.status).toBe(200);
++    const body = (await response.json()) as Record<string, unknown>;
++    expect(body).toMatchObject({
++      v: 1,
++      db: true,
++      lastRunAt: "2026-11-27T01:02:03.000Z",
++      lastModelUses: [{ provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" }],
++    });
++    const signature = body.sig;
++    expect(typeof signature).toBe("string");
++    delete body.sig;
++    const expected = createHmac("sha256", "test-signing-key")
++      .update(JSON.stringify(body))
++      .digest("hex");
++    expect(signature).toBe(expected);
++    expect(JSON.stringify(body)).not.toContain("sk-");
++    expect(JSON.stringify(body)).not.toContain("/home/");
++  });
++
++  it("reports a dead database and absent runs honestly", async () => {
++    delete process.env.RAKAZO_HEARTBEAT_KEY;
++    const response = await heartbeatRoutes(
++      deps({
++        database: async () => {
++          throw new Error("offline");
++        },
++        lastCompletedRun: async () => null,
++        lastModelUses: async () => [],
++      }),
++    ).request("/heartbeat");
++    const body = (await response.json()) as Record<string, unknown>;
++    expect(body.db).toBe(false);
++    expect(body.lastRunAt).toBeNull();
++    expect(body.lastModelUses).toEqual([]);
++    expect(body.sig).toBeNull();
++  });
++});
+diff --git a/apps/api/src/http/heartbeat.ts b/apps/api/src/http/heartbeat.ts
+new file mode 100644
+index 0000000..f0127c4
+--- /dev/null
++++ b/apps/api/src/http/heartbeat.ts
+@@ -0,0 +1,111 @@
++/**
++ * Signed, keyless heartbeat — our change 0003.
++ *
++ * `/health` is a constant liveness body and `/ready` only probes the database. This
++ * route publishes the few numbers an external watcher needs, and nothing else: no
++ * names, no message text, no secrets, no file paths. The watcher needs no account;
++ * it only reads the document and notices when it stops changing.
++ */
++
++import { createHmac, randomUUID } from "node:crypto";
++import { statfsSync } from "node:fs";
++import { getRolePolicy } from "@rakazo/core/node/role-policy";
++import type { PrismaClient } from "@rakazo/db";
++import { bestEffort } from "@rakazo/logging";
++import { Hono } from "hono";
++import { databaseProbe } from "./health.js";
++
++const bootId = randomUUID();
++const DATABASE_CHECK_TIMEOUT_MS = 1500;
++
++/** A hung probe counts as down; never let a heartbeat request hang forever. */
++async function databaseUp(check: () => Promise<unknown>): Promise<boolean> {
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    return await Promise.race([
++      Promise.resolve()
++        .then(check)
++        .then(
++          () => true,
++          () => false,
++        ),
++      new Promise<false>((resolve) => {
++        timer = setTimeout(() => resolve(false), DATABASE_CHECK_TIMEOUT_MS);
++      }),
++    ]);
++  } finally {
++    if (timer) clearTimeout(timer);
++  }
++}
++
++export type ModelUse = { provider: string; model: string; at: string };
++
++export type HeartbeatDeps = {
++  database: () => Promise<unknown>;
++  lastCompletedRun: () => Promise<Date | null>;
++  /** Provider/model, never a credential id or secret. */
++  lastModelUses: () => Promise<ModelUse[]>;
++};
++
++function diskFreePercent(): number | null {
++  try {
++    const stats = statfsSync(process.cwd());
++    const total = BigInt(stats.blocks) * BigInt(stats.bsize);
++    if (total === 0n) return null;
++    return Number((BigInt(stats.bavail) * 100n) / total);
++  } catch {
++    return null;
++  }
++}
++
++export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
++  return {
++    database: databaseProbe(prisma),
++    lastCompletedRun: async () =>
++      (
++        await prisma.run.findFirst({
++          where: { status: "completed" },
++          orderBy: { completedAt: "desc" },
++          select: { completedAt: true },
++        })
++      )?.completedAt ?? null,
++    lastModelUses: async () =>
++      (
++        await prisma.usageRecord.groupBy({
++          by: ["provider", "model"],
++          _max: { createdAt: true },
++        })
++      ).map((row) => ({
++        provider: row.provider,
++        model: row.model,
++        at: (row._max.createdAt ?? new Date(0)).toISOString(),
++      })),
++  };
++}
++
++export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
++  const app = new Hono();
++  app.get("/heartbeat", async (c) => {
++    const [dbOk, lastRun, lastModelUses] = await Promise.all([
++      databaseUp(deps.database),
++      bestEffort("heartbeat.lastCompletedRun", deps.lastCompletedRun()),
++      bestEffort("heartbeat.lastModelUses", deps.lastModelUses()),
++    ]);
++    const rolePolicy = getRolePolicy();
++    const body: Record<string, unknown> = {
++      v: 1,
++      ts: Date.now(),
++      boot: bootId,
++      db: dbOk,
++      lastRunAt: lastRun ? lastRun.toISOString() : null,
++      lastModelUses,
++      diskFreePct: diskFreePercent(),
++      roleMode: rolePolicy.mode,
++    };
++    if (rolePolicy.error) body.roleError = "config-unreadable";
++    const key = process.env.RAKAZO_HEARTBEAT_KEY;
++    body.sig = key ? createHmac("sha256", key).update(JSON.stringify(body)).digest("hex") : null;
++    return c.json(body);
++  });
++  return app;
++}
+diff --git a/docs/our-changes/0003-heartbeat.md b/docs/our-changes/0003-heartbeat.md
+new file mode 100644
+index 0000000..e009c7a
+--- /dev/null
++++ b/docs/our-changes/0003-heartbeat.md
+@@ -0,0 +1,58 @@
++# 0003 — نبضة موقّعة ومراقب خارجي بلا مفاتيح
++
++- **التاريخ:** 2026-11-27
++- **مستوى التدخّل:** ٣ — تعديل ملف من ملفاتهم + ملفات جديدة
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++يُضاف مسار `/heartbeat` في API يعيد مستندًا صغيرًا من **أرقام فقط**:
++
++- `ts` وقت النبضة، و`boot` معرّف ثابت لعمر العملية
++- `db` نتيجة فحص قاعدة البيانات (مع مهلة ١٫٥ ثانية)
++- `lastRunAt` آخر تشغيل مكتمل
++- `lastModelUses` آخر استخدام مسجّل لكل زوج (مزوّد، نموذج)
++- `diskFreePct`، و`roleMode` / `roleError` من التعديل 0002
++- `sig` توقيع HMAC-SHA256 اختياري بمفتاح `RAKAZO_HEARTBEAT_KEY`
++
++لا أسماء بوتات، ولا نصوص محادثات، ولا مفاتيح، ولا مسارات ملفات. المسار عام كـ`/health`.
++
++ويُضاف `scripts/watch-heartbeat.mjs`: مراقب مستقل يعمل على جهاز أو شبكة أخرى، يقرأ المستند فقط،
++ويحذّر عند: تعذّر القراءة، أو قِدَم النبضة (افتراضيًا ٣ دقائق)، أو فشل قاعدة البيانات، أو اختلاف
++التوقيع. يمنع التكرار كل ١٠ دقائق، ويرسل التنبيه إلى `RAKAZO_ALERT_WEBHOOK` إن وُجد، وإلا إلى السجل.
++
++## لماذا
++
++`/health` عند المطوّرين جسم ثابت `{ok:true}`، و`/ready` يفحص قاعدة البيانات فقط؛ وكل فحوص المضيف
++تعمل على نفس الجهاز. الموت الصامت لا يُرسل خطأ: غياب الإشارة نفسه هو الإنذار (dead man's switch).
++البحث يضيف: الفحص الأسود يرى ما يراه المستخدم لا رمز ٢٠٠ فقط؛ والمهلة ٢–٣ أضعاف الفاصل؛ والمراقب
++نفسه يحتاج قناة ثانية. الفاحص بلا مفاتيح لا يستطيع معرفة هل مفتاح النموذج يعمل، لذلك ننشر «آخر
++استخدام» لكل (مزوّد، نموذج) — وهذا **ليس** مستوى بيانات الاعتماد الفردي؛ وهو قيد واضح يُذكر في التقرير النهائي.
++
++## الملفات
++
++- `apps/api/src/http/heartbeat.ts` (جديد) — بناء المستند وتوقيعه
++- `apps/api/src/http/heartbeat.test.ts` (جديد) — اختباران
++- `apps/api/src/app.ts` — سطر تسجيل المسار + استيراد
++- `scripts/watch-heartbeat.mjs` (جديد) — المراقب الخارجي
++- `docs/our-changes/0003-heartbeat.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/api check` — ناجح
++- `pnpm --filter @rakazo/api exec vitest run --root ../.. apps/api/src/http/heartbeat.test.ts` — **اختباران ناجحان**
++  - تحقّق من تطابق التوقيع مع الحساب المعاد، ومن خلوّ المستند من `sk-` ومسارات المنزل
++  - تحقّق من `db:false` و`lastRunAt:null` عند فشل القاعدة وغياب التشغيلات
++
++**ما لم يُختبر:** لم نُشغّل المراقب ضد API حقيقي؛ لم نتحقق من أن `usageRecord.groupBy` سريع على
++قاعدة بيانات كبيرة؛ لم نضبط قناة التنبيه؛ لم نقرر بعد أين يعيش المراقب (قرار يحيى).
++
++## كيف نتراجع
++
++حذف سطر `app.route("/", heartbeatRoutes(...))` من `app.ts`، أو `git revert <commit>`.
++لا يوجد متغيّر بيئة مطلوب لتعطيل المسار، لكن تركه بلا ضرر لأنه لا يكشف بيانات شخصية.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++ملف جديد بالكامل + سطر واحد في `app.ts`. إن غيّروا تركيب `app.route`، نعيد السطر في الموضع الجديد.
++لا توجد migration ولا تعديل على قاعدة البيانات.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 39e099e..36de72c 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -9,6 +9,7 @@
+ |---|---|---|---|---|---|
+ | 0001 | نظام تتبّع التعديلات (هذا المجلد) | ١ — ملفات جديدة | `docs/our-changes/**` | مُطبَّق | 2026-11-27 |
+ | 0002 | سقف الدور قبل قرار الموافقة | ٣ — تعديل ملف من ملفاتهم | `packages/core/src/node/role-policy.*` · `packages/adapters/src/runs/tools/run-tool-gate.ts` · `packages/core/package.json` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
++| 0003 | نبضة موقّعة ومراقب خارجي | ٣ — تعديل ملف من ملفاتهم | `apps/api/src/http/heartbeat.*` · `apps/api/src/app.ts` · `scripts/watch-heartbeat.mjs` | مُختبَر | 2026-11-27 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/scripts/watch-heartbeat.mjs b/scripts/watch-heartbeat.mjs
+new file mode 100644
+index 0000000..f96f97b
+--- /dev/null
++++ b/scripts/watch-heartbeat.mjs
+@@ -0,0 +1,75 @@
++#!/usr/bin/env node
++/**
++ * External keyless watcher — our change 0003.
++ *
++ * Reads only the signed heartbeat document. It needs no Rakazo account, no API key
++ * and no database access: a stopped heartbeat is itself the alarm. Run this on a
++ * machine or network different from the one being watched.
++ *
++ *   RAKAZO_HEARTBEAT_URL=http://host:3100/heartbeat \
++ *   RAKAZO_HEARTBEAT_KEY=<shared signing key> \
++ *   RAKAZO_ALERT_WEBHOOK=https://... node scripts/watch-heartbeat.mjs
++ */
++import { createHmac } from "node:crypto";
++
++const url = process.env.RAKAZO_HEARTBEAT_URL || "http://127.0.0.1:3100/heartbeat";
++const key = process.env.RAKAZO_HEARTBEAT_KEY;
++const alertWebhook = process.env.RAKAZO_ALERT_WEBHOOK;
++const intervalMs = Number(process.env.RAKAZO_WATCH_INTERVAL_MS || 60_000);
++const staleMs = Number(process.env.RAKAZO_WATCH_STALE_MS || 180_000);
++const repeatAlertMs = Number(process.env.RAKAZO_WATCH_REPEAT_MS || 600_000);
++
++let lastState = "unknown";
++let lastAlertAt = 0;
++
++async function alert(state, detail) {
++  const now = Date.now();
++  if (state === lastState && now - lastAlertAt < repeatAlertMs) return;
++  lastState = state;
++  lastAlertAt = now;
++  const message = `[rakazo-watch] ${state}: ${detail}`;
++  if (alertWebhook) {
++    try {
++      await fetch(alertWebhook, {
++        method: "POST",
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify({ text: message, state, detail, at: new Date().toISOString() }),
++      });
++    } catch (error) {
++      console.error(`[rakazo-watch] alert channel failed: ${String(error)}`);
++    }
++  }
++  console.error(message);
++}
++
++function signatureOf(body) {
++  const unsigned = { ...body };
++  delete unsigned.sig;
++  return createHmac("sha256", key).update(JSON.stringify(unsigned)).digest("hex");
++}
++
++async function check() {
++  let body;
++  try {
++    const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
++    if (!response.ok) return alert("unreachable", `HTTP ${response.status}`);
++    body = await response.json();
++  } catch (error) {
++    return alert("unreachable", String(error));
++  }
++  if (key && body.sig !== signatureOf(body))
++    return alert("signature-mismatch", "heartbeat changed in transit");
++  const age = Date.now() - Number(body.ts || 0);
++  if (!Number.isFinite(age) || age > staleMs)
++    return alert("stale", `age=${Number.isFinite(age) ? age : "unknown"}ms`);
++  if (body.db === false) return alert("database-down", "database probe failed");
++  if (lastState !== "ok") console.log(`[rakazo-watch] recovered at ${new Date().toISOString()}`);
++  lastState = "ok";
++  lastAlertAt = 0;
++  console.log(
++    `[rakazo-watch] ok age=${age}ms boot=${String(body.boot).slice(0, 8)} lastRunAt=${body.lastRunAt ?? "none"}`,
++  );
++}
++
++await check();
++setInterval(() => void check(), intervalMs);

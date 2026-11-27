@@ -141,6 +141,7 @@ import {
   withClientIp,
 } from "./http/client-ip.js";
 import { databaseProbe, healthRoutes } from "./http/health.js";
+import { heartbeatDeps, heartbeatRoutes } from "./http/heartbeat.js";
 import { startHourlySweep } from "./http/hourly-sweep.js";
 import { trackInFlightRequests } from "./http/in-flight-requests.js";
 import { mountApiRequestBodyLimits } from "./http/request-body-limit.js";
@@ -939,6 +940,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
+  app.route("/", heartbeatRoutes(heartbeatDeps(prisma)));
 
   let stopped: Promise<void> | undefined;
   return {
