@@ -93,6 +93,7 @@ model User {
   secrets                     Secret[]
   mcpServers                  McpServer[]
   botSections                 BotSection[]
+  teams                       Team[]
   actionApprovalRules         ActionApprovalRule[]
   actionAutoReviewPreferences ActionAutoReviewPreference[]
   modelRoleChoices            UserModelRoleChoice[]
@@ -698,6 +699,7 @@ model Space {
   invites                     SpaceInvite[]
   bots                        Bot[]
   botSections                 BotSection[]
+  teams                       Team[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
@@ -1033,6 +1035,10 @@ model Bot {
   parentBotId       String?
   spawnKey          String?
   memoryScope       String?
+  teamId            String?
+  team              Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  isTeamLead        Boolean           @default(false)
+  appointedByBotId  String?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
   children          Bot[]             @relation("BotChildren")
   createdAt         DateTime          @default(now())
@@ -1084,9 +1090,30 @@ model Bot {
   @@index([sectionId])
   @@index([computerId])
   @@index([parentBotId])
+  @@index([teamId])
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+}
+
+/// A team is a group of bots with one lead. The chief appoints the lead;
+/// the lead requests workers, and only the chief appoints them.
+model Team {
+  id              String    @id @default(cuid())
+  spaceId         String
+  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  leadBotId       String?   @unique
+  createdByBotId  String?
+  createdAt       DateTime  @default(now())
+  archivedAt      DateTime?
+  bots            Bot[]
+
+  @@unique([spaceId, userId, name])
+  @@index([spaceId, userId, createdAt])
+  @@map("teams")
 }
 
 model BotSection {

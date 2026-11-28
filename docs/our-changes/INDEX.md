@@ -14,6 +14,7 @@
 | 0005 | مراجعة السقف: حذف حقول ميتة، فاحص إعداد، إثبات المسار | ٣ — تعديل ملفاتنا + إعداد | `role-policy.*` · `role-policy.config.test.ts` · `run-tool-gate.test.ts` · `heartbeat.*` · `config/roles.yaml` | مُختبَر | 2026-11-27 |
 | 0006 | عشرون مهمة ذهبية ومشغّل قياس | ١ — ملفات جديدة | `packages/testkit/src/evals/golden-tasks.*` · `fixtures/golden-tasks.ts` | مُختبَر | 2026-11-27 |
 | 0007 | أقل صلاحية عند عرض الأدوات | ٣ — تعديل ملفين + ملف جديد | `run-tool-selection.ts` · `run-assembly-capabilities.ts` · `role-tool-offer.test.ts` | مُختبَر | 2026-11-27 |
+| 0008 | هيكل الفريق في قاعدة البيانات | ٣ — تعديل ملف + migration | `schema.prisma` · `migrations/20261128000000_team_structure/` | مُختبَر | 2026-11-28 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
