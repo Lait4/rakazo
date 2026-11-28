@@ -1,0 +1,135 @@
+diff --git a/docs/our-changes/0017-memory-invalidation.md b/docs/our-changes/0017-memory-invalidation.md
+new file mode 100644
+index 0000000..9b4a643
+--- /dev/null
++++ b/docs/our-changes/0017-memory-invalidation.md
+@@ -0,0 +1,38 @@
++# 0017 — ذاكرة تُبطل ولا تمحو
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفين
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++عملية `supersede` في `remember`: تُبطل الحقيقة القديمة بوسم `OBSOLETE` في مكانها، وتضيف الحقيقة الجديدة. لا يُحذف السطر القديم، فيبقى التناقض قابلًا للفحص.
++
++العمليات كلها أو لا شيء، وسقف الـ٤ كيلوبايت يُحتسب على الناتج كما كان.
++
++## لماذا
++
++المبدأ: «التناقض يُبطل لا يُحذف». الحذف يجعل التاريخ غير قابل للمراجعة؛ الإبطال يحفظه ويمنع العمل به.
++
++## الملفات
++
++- `packages/adapters/src/tools/builtin-conversation.tool-definition.ts` — العملية الجديدة ووصفها
++- `packages/adapters/src/memory/memory-tools.ts` — تطبيق `supersede`
++- `packages/adapters/src/memory/memory-tools.test.ts` — اختباران جديدان
++- `docs/our-changes/0017-memory-invalidation.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/adapters check` — ناجح
++- `memory` + `run-tools-memory` — **٢٠٤ ناجحًا، ٣ مخطوطًا**
++- `builtin-tool-bridge.test.ts` — **٩/٩**. كان يفشل سابقًا بـ٣٨٣٤٧ بايت مقابل سقف ٣٨٣١٩؛ تقصير وصف `remember` أثناء إضافة العملية خفض الحجم إلى أقل من السقف، فاجتاز الاختبار.
++
++**ما لم يُختبر:** لم يُربط الإبطال بطابور تناقض مستقل، ولم يُشغَّل على ذاكرة semantic خارجية.
++
++## كيف نتراجع
++
++`git revert <commit>` — يعيد العملية والوصف إلى ما كانا عليه.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: ملفا تعريف الأداة ومعالج الذاكرة، وكلاهما قد يتعارض مع تحديثهم.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 6e80820..fe4fdbb 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -23,6 +23,7 @@
+ | 0014 | إجازة الصلاحية تنتهي تلقائيًا | ٣ — تعديل ملفات + migration | `role-lease.*` · `run-tool-gate.ts` · `run-tools-hire.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0015 | تنبيه التشغيلات العالقة | ٣ — تعديل ملفين | `heartbeat.ts` · `heartbeat.test.ts` · `watch-heartbeat.mjs` | مُختبَر | 2026-11-28 |
+ | 0016 | توسيع المهام الذهبية إلى ٢٥ | ٣ — تعديل ملفين | `fixtures/golden-tasks.ts` · `golden-tasks.test.ts` | مُختبَر | 2026-11-28 |
++| 0017 | ذاكرة تُبطل ولا تمحو | ٣ — تعديل ملفين | `builtin-conversation.tool-definition.ts` · `memory-tools.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/memory/memory-tools.test.ts b/packages/adapters/src/memory/memory-tools.test.ts
+index 2e49c29..eb4e9f3 100644
+--- a/packages/adapters/src/memory/memory-tools.test.ts
++++ b/packages/adapters/src/memory/memory-tools.test.ts
+@@ -303,4 +303,20 @@ describe("editMemory", () => {
+     const oversized = `${"a".repeat(40)}\n${"b".repeat(40)}\n`;
+     expect(editMemory(oversized, [remove("bbb")], 32)).toEqual({ content: `${"a".repeat(40)}\n` });
+   });
++
++  it("supersedes a fact without deleting the old line", () => {
++    const result = editMemory(memory, [
++      { action: "supersede", old_text: "Lives in London.", content: "- Lives in Berlin." },
++    ]);
++    expect(result).toEqual({
++      content:
++        "# Memory\nOBSOLETE - Lives in London.\n- Prefers short replies.\n- Lives in Berlin.\n",
++    });
++  });
++
++  it("refuses a supersede with no replacement", () => {
++    expect(
++      editMemory(memory, [{ action: "supersede", old_text: "London" }]),
++    ).toHaveProperty("error");
++  });
+ });
+diff --git a/packages/adapters/src/memory/memory-tools.ts b/packages/adapters/src/memory/memory-tools.ts
+index ff00cdf..b07b6d3 100644
+--- a/packages/adapters/src/memory/memory-tools.ts
++++ b/packages/adapters/src/memory/memory-tools.ts
+@@ -84,6 +84,25 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
+       ? { content: appendMemoryFact(current, fact) }
+       : { error: "add needs content.", entries: [] };
+   }
++  if (operation.action === "supersede") {
++    if (!fact) return { error: "supersede needs content.", entries: [] };
++    const target = (operation.old_text ?? "").trim().replace(/\r\n/g, "\n");
++    if (!target) return { error: "supersede needs old_text.", entries: [] };
++    const lines = current.replace(/\r\n/g, "\n").split("\n");
++    const found = findEntries(lines, target);
++    if ("error" in found) return found;
++    // Invalidate in place, keep the old text visible, then add the current fact. Nothing is
++    // deleted: a contradiction cancels the old claim but leaves the history inspectable.
++    for (const [index, range] of [...found.entries()].reverse()) {
++      const old = lines.slice(range.start, range.end + 1).join("\n");
++      lines.splice(
++        range.start,
++        range.end - range.start + 1,
++        ...`OBSOLETE ${old}`.split("\n"),
++      );
++    }
++    return { content: appendMemoryFact(lines.join("\n"), fact) };
++  }
+   if (operation.action === "replace" && !fact)
+     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
+   const target = (operation.old_text ?? "").trim().replace(/\r\n/g, "\n");
+diff --git a/packages/adapters/src/tools/builtin-conversation.tool-definition.ts b/packages/adapters/src/tools/builtin-conversation.tool-definition.ts
+index 5685b24..4541bee 100644
+--- a/packages/adapters/src/tools/builtin-conversation.tool-definition.ts
++++ b/packages/adapters/src/tools/builtin-conversation.tool-definition.ts
+@@ -17,7 +17,9 @@ export const RememberInputSchema = z.object({
+   operations: z
+     .array(
+       z.object({
+-        action: z.enum(["add", "replace", "remove"]),
++        action: z
++          .enum(["add", "replace", "remove", "supersede"])
++          .describe("supersede marks the old fact OBSOLETE and adds the new fact; it never deletes history."),
+         content: z.string().optional(),
+         old_text: z.string().optional(),
+         until: z
+@@ -313,7 +315,7 @@ export const conversationTools: ConnectorTool[] = [
+   },
+   {
+     name: "remember",
+-    description: `Edit your memory. Each entry is one lasting fact in a short plain sentence, not an instruction to yourself. Record a decision as it now stands, not a dated log of who approved what when; when memory holds such a log, replace all of it with the current state; keep long approved text in a file and its path here. Open loops such as waiting for a reply, task progress, one-off details and promises do not belong; the lasting result of finished work, such as where it was saved, does. Operations apply all or none, and the ${BOT_MEMORY_MAX_BYTES / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file, rather than abbreviating.`,
++    description: `Edit memory. Each entry is one lasting fact, not an instruction to yourself. Record a decision as it now stands, not a dated log; keep long approved text in a file and its path here. Open loops do not belong; the lasting result of finished work does. Operations apply all or none, and the ${BOT_MEMORY_MAX_BYTES / 1024} KB limit counts only the result, so one call can make room and add: remove what ended or is outdated, merge duplicates, rewrite dated histories as how things now stand, or move detail to a file.`,
+     inputSchema: z.toJSONSchema(RememberInputSchema, { io: "input" }),
+   },
+   {

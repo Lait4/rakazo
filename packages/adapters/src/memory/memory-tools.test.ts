@@ -303,4 +303,20 @@ describe("editMemory", () => {
     const oversized = `${"a".repeat(40)}\n${"b".repeat(40)}\n`;
     expect(editMemory(oversized, [remove("bbb")], 32)).toEqual({ content: `${"a".repeat(40)}\n` });
   });
+
+  it("supersedes a fact without deleting the old line", () => {
+    const result = editMemory(memory, [
+      { action: "supersede", old_text: "Lives in London.", content: "- Lives in Berlin." },
+    ]);
+    expect(result).toEqual({
+      content:
+        "# Memory\nOBSOLETE - Lives in London.\n- Prefers short replies.\n- Lives in Berlin.\n",
+    });
+  });
+
+  it("refuses a supersede with no replacement", () => {
+    expect(
+      editMemory(memory, [{ action: "supersede", old_text: "London" }]),
+    ).toHaveProperty("error");
+  });
 });

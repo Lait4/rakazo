@@ -84,6 +84,25 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
       ? { content: appendMemoryFact(current, fact) }
       : { error: "add needs content.", entries: [] };
   }
+  if (operation.action === "supersede") {
+    if (!fact) return { error: "supersede needs content.", entries: [] };
+    const target = (operation.old_text ?? "").trim().replace(/\r\n/g, "\n");
+    if (!target) return { error: "supersede needs old_text.", entries: [] };
+    const lines = current.replace(/\r\n/g, "\n").split("\n");
+    const found = findEntries(lines, target);
+    if ("error" in found) return found;
+    // Invalidate in place, keep the old text visible, then add the current fact. Nothing is
+    // deleted: a contradiction cancels the old claim but leaves the history inspectable.
+    for (const [index, range] of [...found.entries()].reverse()) {
+      const old = lines.slice(range.start, range.end + 1).join("\n");
+      lines.splice(
+        range.start,
+        range.end - range.start + 1,
+        ...`OBSOLETE ${old}`.split("\n"),
+      );
+    }
+    return { content: appendMemoryFact(lines.join("\n"), fact) };
+  }
   if (operation.action === "replace" && !fact)
     return { error: "replace needs content. Use remove to drop an entry.", entries: [] };
   const target = (operation.old_text ?? "").trim().replace(/\r\n/g, "\n");
