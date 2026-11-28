@@ -1,3 +1,5 @@
+import { createHash, createHmac } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import type {
   AuditEvent,
   AuditEventFilter,
@@ -22,6 +24,26 @@ import { organizationRole } from "../spaces/organization-members.js";
 import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
 
 type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member">;
+
+/** One-way link over the stored row. The anchor key stays outside the app. */
+function eventHash(prevHash: string, row: Prisma.AuditEventCreateManyInput): string {
+  return createHash("sha256").update(prevHash).update("\n").update(JSON.stringify(row)).digest("hex");
+}
+
+function anchorDaily(hash: string): void {
+  const file = process.env.RAKAZO_AUDIT_ANCHOR_FILE;
+  if (!file) return;
+  const key = process.env.RAKAZO_AUDIT_ANCHOR_KEY;
+  const signature = key ? createHmac("sha256", key).update(hash).digest("hex") : null;
+  try {
+    appendFileSync(
+      file,
+      `${JSON.stringify({ date: new Date().toISOString().slice(0, 10), hash, sig: signature })}\n`,
+    );
+  } catch (error) {
+    getLogger().error("audit.anchor.write_failed", error);
+  }
+}
 type AuditEventRow = Prisma.AuditEventGetPayload<object>;
 
 export interface AuditEventInput {
@@ -89,7 +111,21 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
     return await runAsSystem("append an audit event", async () => {
       const rows = await auditRows(db, input, caller);
       if (!rows.length) return false;
-      await db.auditEvent.createMany({ data: rows });
+      // Our change 0018: link each row to the previous one before storing it. An edit or
+      // silent deletion after the fact breaks the chain and the external daily anchor.
+      const previous = await db.auditEvent.findFirst({
+        orderBy: { createdAt: "desc" },
+        select: { hash: true },
+      });
+      let prevHash = previous?.hash ?? "";
+      const chained = rows.map((row) => {
+        const link = prevHash;
+        const hash = eventHash(link, row);
+        prevHash = hash;
+        return { ...row, prevHash: link || null, hash };
+      });
+      await db.auditEvent.createMany({ data: chained });
+      anchorDaily(prevHash);
       return true;
     });
   } catch (error) {

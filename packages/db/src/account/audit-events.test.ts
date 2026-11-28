@@ -16,6 +16,7 @@ function fakeStore() {
   return {
     rows,
     auditEvent: {
+      findFirst: vi.fn(async () => (rows.length ? { hash: rows.at(-1)!.hash as string } : null)),
       createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
         rows.push(...data);
         return { count: data.length };
@@ -496,5 +497,23 @@ describe("auditEventRetentionDays", () => {
     expect(() => auditEventRetentionDays({ AUDIT_EVENT_RETENTION_DAYS: "730 days" })).toThrow(
       /AUDIT_EVENT_RETENTION_DAYS must be a whole number of days from 1 to 36500/,
     );
+  });
+});
+
+describe("audit hash chain", () => {
+  it("links every event to the one before it", async () => {
+    for (const action of ["hire.requested", "hire.approved"]) {
+      await recordAuditEvent({
+        action,
+        actor: { type: "bot", id: "chief-1", label: "Chief" },
+        spaceId: "space-1",
+      });
+    }
+    expect(store.rows).toHaveLength(2);
+    const first = store.rows[0]!;
+    const second = store.rows[1]!;
+    expect(first.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.prevHash).toBe(first.hash);
+    expect(first.prevHash).toBeNull();
   });
 });

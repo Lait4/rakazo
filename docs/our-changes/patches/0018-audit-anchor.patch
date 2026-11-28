@@ -1,0 +1,174 @@
+diff --git a/docs/our-changes/0018-audit-anchor.md b/docs/our-changes/0018-audit-anchor.md
+new file mode 100644
+index 0000000..097a42f
+--- /dev/null
++++ b/docs/our-changes/0018-audit-anchor.md
+@@ -0,0 +1,39 @@
++# 0018 — سجل بسلسلة تجزئة ومرساة يومية
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفين + migration
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- حقلان على `AuditEvent`: `prevHash` و`hash`. كل حدث يرتبط بالذي قبله بـSHA-256 قبل الكتابة.
++- عند ضبط `RAKAZO_AUDIT_ANCHOR_FILE` (واختياريًا `RAKAZO_AUDIT_ANCHOR_KEY`) يُكتب سطر يومي موقّع فيه آخر هاش. المفتاح بيد المستخدم خارج التطبيق.
++- الحذف أو التعديل الصامت يكسر السلسلة أو المرساة.
++
++## لماذا
++
++السجل الذي يُعاد كتابته بصمت لا يثبت شيئًا. السلسلة تجعل التلاعب مرئيًا، والمرساة الخارجية تجعله مرئيًا حتى لو استطاع المهاجم تعديل قاعدة البيانات كلها.
++
++## الملفات
++
++- `packages/db/prisma/schema.prisma` — حقلان على `AuditEvent`
++- `packages/db/prisma/migrations/20261128050000_audit_hash_chain/migration.sql`
++- `packages/db/src/account/audit-events.ts` — السلسلة والمرساة
++- `packages/db/src/account/audit-events.test.ts` — اختبار السلسلة
++- `docs/our-changes/0018-audit-anchor.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `prisma validate` · `db:generate` · `check` لـdb وadapters وapi — ناجحة
++- `audit-events.test.ts` — **٧٧/٧٧**
++- حزمة db كاملة — **٧٤٠ ناجحًا، ٣٢٥ مخطوطًا**
++
++**ما لم يُختبر:** المرساة لم تُكتب إلى ملف حقيقي، ولم تُستعاد للتحقق بعد إعادة تشغيل. الصفوف القديمة تبدأ بهاش فارغ، لا بسلسلة كاملة.
++
++## كيف نتراجع
++
++`git revert <commit>`؛ ترك المتغيّرين غير مضبوطين يعني صفر مراسات.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: `schema.prisma` و`audit-events.ts` — كلاهما قد يتعارض مع تحديثهم.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index fe4fdbb..0881647 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -24,6 +24,7 @@
+ | 0015 | تنبيه التشغيلات العالقة | ٣ — تعديل ملفين | `heartbeat.ts` · `heartbeat.test.ts` · `watch-heartbeat.mjs` | مُختبَر | 2026-11-28 |
+ | 0016 | توسيع المهام الذهبية إلى ٢٥ | ٣ — تعديل ملفين | `fixtures/golden-tasks.ts` · `golden-tasks.test.ts` | مُختبَر | 2026-11-28 |
+ | 0017 | ذاكرة تُبطل ولا تمحو | ٣ — تعديل ملفين | `builtin-conversation.tool-definition.ts` · `memory-tools.ts` | مُختبَر | 2026-11-28 |
++| 0018 | سجل بسلسلة تجزئة ومرساة | ٣ — تعديل ملفين + migration | `schema.prisma` · `audit-events.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/db/prisma/migrations/20261128050000_audit_hash_chain/migration.sql b/packages/db/prisma/migrations/20261128050000_audit_hash_chain/migration.sql
+new file mode 100644
+index 0000000..27dbc73
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261128050000_audit_hash_chain/migration.sql
+@@ -0,0 +1,3 @@
++-- AlterTable
++ALTER TABLE "audit_events" ADD COLUMN "prevHash" TEXT;
++ALTER TABLE "audit_events" ADD COLUMN "hash" TEXT NOT NULL DEFAULT '';
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index f7d49d5..aeca444 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -890,6 +890,9 @@ model AuditEvent {
+   ip             String?
+   userAgent      String?
+   metadata       Json     @default("{}")
++  /// Hash chain over the row: editing or deleting an earlier event breaks the link.
++  prevHash       String?
++  hash           String   @default("")
+   createdAt      DateTime @default(now())
+ 
+   @@index([organizationId, createdAt])
+diff --git a/packages/db/src/account/audit-events.test.ts b/packages/db/src/account/audit-events.test.ts
+index 1895aec..4b423ed 100644
+--- a/packages/db/src/account/audit-events.test.ts
++++ b/packages/db/src/account/audit-events.test.ts
+@@ -16,6 +16,7 @@ function fakeStore() {
+   return {
+     rows,
+     auditEvent: {
++      findFirst: vi.fn(async () => (rows.length ? { hash: rows.at(-1)!.hash as string } : null)),
+       createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+         rows.push(...data);
+         return { count: data.length };
+@@ -498,3 +499,21 @@ describe("auditEventRetentionDays", () => {
+     );
+   });
+ });
++
++describe("audit hash chain", () => {
++  it("links every event to the one before it", async () => {
++    for (const action of ["hire.requested", "hire.approved"]) {
++      await recordAuditEvent({
++        action,
++        actor: { type: "bot", id: "chief-1", label: "Chief" },
++        spaceId: "space-1",
++      });
++    }
++    expect(store.rows).toHaveLength(2);
++    const first = store.rows[0]!;
++    const second = store.rows[1]!;
++    expect(first.hash).toMatch(/^[0-9a-f]{64}$/);
++    expect(second.prevHash).toBe(first.hash);
++    expect(first.prevHash).toBeNull();
++  });
++});
+diff --git a/packages/db/src/account/audit-events.ts b/packages/db/src/account/audit-events.ts
+index e7e7ca4..e240f68 100644
+--- a/packages/db/src/account/audit-events.ts
++++ b/packages/db/src/account/audit-events.ts
+@@ -1,3 +1,5 @@
++import { createHash, createHmac } from "node:crypto";
++import { appendFileSync } from "node:fs";
+ import type {
+   AuditEvent,
+   AuditEventFilter,
+@@ -22,6 +24,26 @@ import { organizationRole } from "../spaces/organization-members.js";
+ import { securityEventMetadata, securityRequestCaller } from "./security-events.js";
+ 
+ type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member">;
++
++/** One-way link over the stored row. The anchor key stays outside the app. */
++function eventHash(prevHash: string, row: Prisma.AuditEventCreateManyInput): string {
++  return createHash("sha256").update(prevHash).update("\n").update(JSON.stringify(row)).digest("hex");
++}
++
++function anchorDaily(hash: string): void {
++  const file = process.env.RAKAZO_AUDIT_ANCHOR_FILE;
++  if (!file) return;
++  const key = process.env.RAKAZO_AUDIT_ANCHOR_KEY;
++  const signature = key ? createHmac("sha256", key).update(hash).digest("hex") : null;
++  try {
++    appendFileSync(
++      file,
++      `${JSON.stringify({ date: new Date().toISOString().slice(0, 10), hash, sig: signature })}\n`,
++    );
++  } catch (error) {
++    getLogger().error("audit.anchor.write_failed", error);
++  }
++}
+ type AuditEventRow = Prisma.AuditEventGetPayload<object>;
+ 
+ export interface AuditEventInput {
+@@ -89,7 +111,21 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
+     return await runAsSystem("append an audit event", async () => {
+       const rows = await auditRows(db, input, caller);
+       if (!rows.length) return false;
+-      await db.auditEvent.createMany({ data: rows });
++      // Our change 0018: link each row to the previous one before storing it. An edit or
++      // silent deletion after the fact breaks the chain and the external daily anchor.
++      const previous = await db.auditEvent.findFirst({
++        orderBy: { createdAt: "desc" },
++        select: { hash: true },
++      });
++      let prevHash = previous?.hash ?? "";
++      const chained = rows.map((row) => {
++        const link = prevHash;
++        const hash = eventHash(link, row);
++        prevHash = hash;
++        return { ...row, prevHash: link || null, hash };
++      });
++      await db.auditEvent.createMany({ data: chained });
++      anchorDaily(prevHash);
+       return true;
+     });
+   } catch (error) {

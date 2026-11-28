@@ -890,6 +890,9 @@ model AuditEvent {
   ip             String?
   userAgent      String?
   metadata       Json     @default("{}")
+  /// Hash chain over the row: editing or deleting an earlier event breaks the link.
+  prevHash       String?
+  hash           String   @default("")
   createdAt      DateTime @default(now())
 
   @@index([organizationId, createdAt])
