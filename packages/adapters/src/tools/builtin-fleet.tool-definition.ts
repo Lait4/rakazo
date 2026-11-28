@@ -155,6 +155,25 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "request_hire",
+    description:
+      "Ask the chief to appoint a worker for your team. Only a team lead may call this, and only for its own team. The worker is not created until the chief approves; never call spawn_bot for a hire.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        team_id: { type: "string", description: "Id of your own team." },
+        role_name: { type: "string", description: "Short name of the worker role." },
+        reason: { type: "string", description: "Why the team needs this worker." },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description: "Tools the worker needs, no more.",
+        },
+      },
+      required: ["team_id", "role_name"],
+    },
+  },
+  {
     name: "spawn_bot",
     description:
       "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",

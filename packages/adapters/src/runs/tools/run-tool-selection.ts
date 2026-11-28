@@ -118,6 +118,7 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "spawn_bot",
+  "request_hire",
   "message_user",
   "call_user",
   "end_call",

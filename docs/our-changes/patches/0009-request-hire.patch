@@ -1,0 +1,362 @@
+diff --git a/docs/our-changes/0009-request-hire.md b/docs/our-changes/0009-request-hire.md
+new file mode 100644
+index 0000000..78ec71e
+--- /dev/null
++++ b/docs/our-changes/0009-request-hire.md
+@@ -0,0 +1,53 @@
++# 0009 — أداة طلب تعيين موظف
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتهم + ملفات جديدة + migration
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++يُضاف جدول `hire_requests` وأداة `request_hire`:
++
++- رئيس الفرقة فقط يستطيع طلب موظف، ول نفسه فقط.
++- الطلب يحمل: الفريق، الدور، السبب، الأدوات المطلوبة، وحالة `pending`.
++- يُسجَّل حدث تدقيق `hire.requested` باسم الطالب والفريق والدور.
++- **لا ينشأ أي بوت.** الطلب مجرد ورقة تنتظر موافقة الرئيس في الخطوة التالية.
++
++## لماذا
++
++القاعدة المتفق عليها: «كل من غير الرئيس يعيّنه الرئيس بطلب من رئيس الفرقة». هذه الخطوة تنفّذ نصفها — **الطلب** — وتترك التعيين للخطوة ١٠. فصل الاثنين يمنع رئيس الفرقة من منح صلاحية بنفسه، ويترك أثرًا مكتوبًا قبل أي تعيين.
++
++## الملفات
++
++- `packages/db/prisma/schema.prisma` — نموذج `HireRequest` وعلاقته بـ`Space` و`Team`
++- `packages/db/prisma/migrations/20261128010000_hire_requests/migration.sql`
++- `packages/adapters/src/runs/tools/run-tools-hire.ts` (جديد) — معالج الأداة
++- `packages/adapters/src/runs/tools/run-tools-hire.test.ts` (جديد) — ٤ اختبارات
++- `packages/adapters/src/runs/tools/run-tools.ts` — تسجيل الأداة
++- `packages/adapters/src/runs/tools/run-tool-selection.ts` — إخفاؤها عن الوكلاء الفرعيين
++- `packages/adapters/src/tools/builtin-fleet.tool-definition.ts` — تعريف الأداة للنموذج
++- `packages/contracts/src/bots/builtin-tools.ts` — اسم الأداة في قائمة الأدوات المدمجة
++- `docs/our-changes/0009-request-hire.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `prisma validate` — ناجح
++- `pnpm db:generate` — ناجح
++- مقارنة الـmigration بمخرجات `prisma migrate diff` — مطابقة
++- `pnpm --filter @rakazo/contracts check` — ناجح
++- `pnpm --filter @rakazo/db check` — ناجح
++- `pnpm --filter @rakazo/adapters check` — ناجح
++- `run-tools-hire.test.ts` — **٤/٤ ناجحة**: طلب صالح، غير رئيس، فريق آخر، دور مفقود
++- `index.test.ts` + `run-tool-selection.test.ts` + `executor.test.ts` — **٢٠٣/٢٠٣ ناجحة**
++
++**ملاحظة أثناء التنفيذ:** أضفنا الاسم أولًا إلى `FLEET_TOOL_NAMES` فظهر خطأ TypeScript في `fleet-tools.ts` لأن وظائف إعداد بطاقة الموافقة لا تغطي الاسم الجديد. أزلناه من تلك القائمة — الأداة مسجّلة كأداة مدمجة عادية، ومعالجها يفرض قاعدة الرئيس — فزال الخطأ. لم نغيّر `fleet-tools.ts`.
++
++**ما لم يُختبر:** لم تُطبَّق الـmigration على قاعدة حية، ولم يُشغَّل النموذج بالأداة فعليًا.
++
++## كيف نتراجع
++
++`git revert <commit>` — يحذف الجدول والأداة. لا بيانات مستخدم بعد.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: تعديل على `builtin-tools.ts` و`builtin-fleet.tool-definition.ts` و`schema.prisma`. عند تحديثهم نعيد إضافة الاسم والوصف والحقول إلى ملفاتهم الجديدة.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 648cd5c..912b8eb 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -15,6 +15,7 @@
+ | 0006 | عشرون مهمة ذهبية ومشغّل قياس | ١ — ملفات جديدة | `packages/testkit/src/evals/golden-tasks.*` · `fixtures/golden-tasks.ts` | مُختبَر | 2026-11-27 |
+ | 0007 | أقل صلاحية عند عرض الأدوات | ٣ — تعديل ملفين + ملف جديد | `run-tool-selection.ts` · `run-assembly-capabilities.ts` · `role-tool-offer.test.ts` | مُختبَر | 2026-11-27 |
+ | 0008 | هيكل الفريق في قاعدة البيانات | ٣ — تعديل ملف + migration | `schema.prisma` · `migrations/20261128000000_team_structure/` | مُختبَر | 2026-11-28 |
++| 0009 | أداة طلب تعيين موظف | ٣ — تعديل ملفات + migration | `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/tools/run-tool-selection.ts b/packages/adapters/src/runs/tools/run-tool-selection.ts
+index 5e28ee2..f68e05e 100644
+--- a/packages/adapters/src/runs/tools/run-tool-selection.ts
++++ b/packages/adapters/src/runs/tools/run-tool-selection.ts
+@@ -118,6 +118,7 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
+ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+   "run_subagent",
+   "spawn_bot",
++  "request_hire",
+   "message_user",
+   "call_user",
+   "end_call",
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.test.ts b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+new file mode 100644
+index 0000000..961c3f4
+--- /dev/null
++++ b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+@@ -0,0 +1,72 @@
++import { recordAuditEvent } from "@rakazo/db";
++import { beforeEach, describe, expect, it, vi } from "vitest";
++import { hireTools } from "./run-tools-hire.js";
++
++vi.mock("@rakazo/db", async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  recordAuditEvent: vi.fn(async () => undefined),
++}));
++
++function fakeCtx(bot: { isTeamLead: boolean; teamId: string | null }) {
++  const create = vi.fn(async (input: { data: Record<string, unknown> }) => ({
++    id: "hire-1",
++    ...input.data,
++  }));
++  const ctx = {
++    deps: { prisma: { bot: { findUnique: async () => bot }, hireRequest: { create } } },
++    run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
++    bot: { id: "bot-1", name: "Lead" },
++    thread: { id: "thread-1" },
++  };
++  const call = (args: Record<string, unknown>) =>
++    hireTools.request_hire!(
++      ctx as never,
++      {
++        name: "request_hire",
++        args,
++        finish: async (result: unknown) => result,
++      } as never,
++    );
++  return { call, create };
++}
++
++beforeEach(() => {
++  vi.mocked(recordAuditEvent).mockClear();
++});
++
++describe("request_hire", () => {
++  it("records a pending request for the lead's own team", async () => {
++    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
++    await expect(
++      call({ team_id: "team-1", role_name: "Researcher", reason: "Need sources", tools: ["web_search"] }),
++    ).resolves.toEqual({ ok: true, requestId: "hire-1", status: "pending" });
++    expect(create).toHaveBeenCalledOnce();
++    expect(recordAuditEvent).toHaveBeenCalledWith(
++      expect.objectContaining({ action: "hire.requested", metadata: expect.objectContaining({ roleName: "Researcher" }) }),
++    );
++  });
++
++  it("refuses a bot that is not a team lead", async () => {
++    const { call, create } = fakeCtx({ isTeamLead: false, teamId: "team-1" });
++    await expect(call({ team_id: "team-1", role_name: "Researcher" })).resolves.toEqual({
++      error: "Only a team lead can request a worker.",
++    });
++    expect(create).not.toHaveBeenCalled();
++  });
++
++  it("refuses a request for another team", async () => {
++    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
++    await expect(call({ team_id: "team-2", role_name: "Researcher" })).resolves.toEqual({
++      error: "You can only request a worker for your own team.",
++    });
++    expect(create).not.toHaveBeenCalled();
++  });
++
++  it("refuses a request with no role name", async () => {
++    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
++    await expect(call({ team_id: "team-1" })).resolves.toEqual({
++      error: "team_id and role_name are required.",
++    });
++    expect(create).not.toHaveBeenCalled();
++  });
++});
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.ts b/packages/adapters/src/runs/tools/run-tools-hire.ts
+new file mode 100644
+index 0000000..32fcfcd
+--- /dev/null
++++ b/packages/adapters/src/runs/tools/run-tools-hire.ts
+@@ -0,0 +1,52 @@
++import { recordAuditEvent } from "@rakazo/db";
++import type { RunContext } from "../assembly/run-context.js";
++import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
++
++/**
++ * A team lead asks for a worker. The request is inert until the chief approves it;
++ * the lead cannot appoint anyone, and cannot ask on behalf of another team.
++ */
++async function requestHire(ctx: RunContext, call: ToolCall) {
++  const { deps, run, bot, thread } = ctx;
++  const { args } = call;
++  const teamId = String(args.team_id ?? args.teamId ?? "");
++  const roleName = String(args.role_name ?? args.roleName ?? "");
++  if (!teamId || !roleName)
++    return call.finish({ error: "team_id and role_name are required." });
++
++  const live = await deps.prisma.bot.findUnique({
++    where: { id: bot.id },
++    select: { isTeamLead: true, teamId: true },
++  });
++  if (!live) return call.finish({ error: "This bot no longer exists." });
++  if (!live.isTeamLead)
++    return call.finish({ error: "Only a team lead can request a worker." });
++  if (!live.teamId || live.teamId !== teamId)
++    return call.finish({ error: "You can only request a worker for your own team." });
++
++  const tools = Array.isArray(args.tools) ? args.tools.map((tool) => String(tool)) : [];
++  const created = await deps.prisma.hireRequest.create({
++    data: {
++      spaceId: run.spaceId,
++      teamId,
++      requestedByBotId: bot.id,
++      roleName,
++      reason: args.reason ? String(args.reason) : null,
++      tools,
++    },
++  });
++  await recordAuditEvent({
++    action: "hire.requested",
++    actor: { type: "bot", id: bot.id, label: bot.name },
++    spaceId: run.spaceId,
++    target: { type: "team", id: teamId, label: roleName },
++    runId: run.id,
++    threadId: thread.id,
++    metadata: { hireRequestId: created.id, teamId, roleName },
++  });
++  return call.finish({ ok: true, requestId: created.id, status: "pending" });
++}
++
++export const hireTools: ToolHandlers = {
++  request_hire: requestHire,
++};
+diff --git a/packages/adapters/src/runs/tools/run-tools.ts b/packages/adapters/src/runs/tools/run-tools.ts
+index 9f44f76..ef57ca9 100644
+--- a/packages/adapters/src/runs/tools/run-tools.ts
++++ b/packages/adapters/src/runs/tools/run-tools.ts
+@@ -34,6 +34,7 @@ import { emailTools } from "./run-tools-email.js";
+ import { feedbackTools } from "./run-tools-feedback.js";
+ import { fileTools } from "./run-tools-files.js";
+ import { fleetTools } from "./run-tools-fleet.js";
++import { hireTools } from "./run-tools-hire.js";
+ import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-integrations.js";
+ import { memoryTools } from "./run-tools-memory.js";
+ import { messagingTools } from "./run-tools-messaging.js";
+@@ -81,6 +82,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
+   ...Object.entries(messagingTools),
+   ...Object.entries(secretTools),
+   ...Object.entries(fleetTools),
++  ...Object.entries(hireTools),
+   ["user_computer_list", userComputerList],
+   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
+   [USER_COMPUTER_OBSERVE_TOOL, userComputerObserve],
+diff --git a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+index ba352f7..47b8c2a 100644
+--- a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
++++ b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+@@ -154,6 +154,25 @@ export const fleetTools: ConnectorTool[] = [
+       required: ["name"],
+     },
+   },
++  {
++    name: "request_hire",
++    description:
++      "Ask the chief to appoint a worker for your team. Only a team lead may call this, and only for its own team. The worker is not created until the chief approves; never call spawn_bot for a hire.",
++    inputSchema: {
++      type: "object",
++      properties: {
++        team_id: { type: "string", description: "Id of your own team." },
++        role_name: { type: "string", description: "Short name of the worker role." },
++        reason: { type: "string", description: "Why the team needs this worker." },
++        tools: {
++          type: "array",
++          items: { type: "string" },
++          description: "Tools the worker needs, no more.",
++        },
++      },
++      required: ["team_id", "role_name"],
++    },
++  },
+   {
+     name: "spawn_bot",
+     description:
+diff --git a/packages/contracts/src/bots/builtin-tools.ts b/packages/contracts/src/bots/builtin-tools.ts
+index ff1cb3d..c256067 100644
+--- a/packages/contracts/src/bots/builtin-tools.ts
++++ b/packages/contracts/src/bots/builtin-tools.ts
+@@ -104,6 +104,7 @@ export const BUILTIN_TOOL_NAMES = [
+   "skill_update",
+   "skill_delete",
+   "run_subagent",
++  "request_hire",
+   "create_space",
+   "spawn_bot",
+   "update_bot",
+diff --git a/packages/db/prisma/migrations/20261128010000_hire_requests/migration.sql b/packages/db/prisma/migrations/20261128010000_hire_requests/migration.sql
+new file mode 100644
+index 0000000..75d5087
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261128010000_hire_requests/migration.sql
+@@ -0,0 +1,28 @@
++-- CreateTable
++CREATE TABLE "hire_requests" (
++    "id" TEXT NOT NULL,
++    "spaceId" TEXT NOT NULL,
++    "teamId" TEXT NOT NULL,
++    "requestedByBotId" TEXT NOT NULL,
++    "roleName" TEXT NOT NULL,
++    "reason" TEXT,
++    "tools" JSONB NOT NULL DEFAULT '[]',
++    "status" TEXT NOT NULL DEFAULT 'pending',
++    "approvedByBotId" TEXT,
++    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    "resolvedAt" TIMESTAMP(3),
++
++    CONSTRAINT "hire_requests_pkey" PRIMARY KEY ("id")
++);
++
++-- CreateIndex
++CREATE INDEX "hire_requests_spaceId_status_idx" ON "hire_requests"("spaceId", "status");
++
++-- CreateIndex
++CREATE INDEX "hire_requests_teamId_status_idx" ON "hire_requests"("teamId", "status");
++
++-- AddForeignKey
++ALTER TABLE "hire_requests" ADD CONSTRAINT "hire_requests_spaceId_fkey" FOREIGN KEY ("spaceId") REFERENCES "spaces"("id") ON DELETE CASCADE ON UPDATE CASCADE;
++
++-- AddForeignKey
++ALTER TABLE "hire_requests" ADD CONSTRAINT "hire_requests_teamId_fkey" FOREIGN KEY ("teamId") REFERENCES "teams"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index f30dd7e..5272e58 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -700,6 +700,7 @@ model Space {
+   bots                        Bot[]
+   botSections                 BotSection[]
+   teams                       Team[]
++  hireRequests                HireRequest[]
+   botDeletions                BotDeletion[]
+   threads                     Thread[]
+   events                      Event[]
+@@ -1110,12 +1111,34 @@ model Team {
+   createdAt       DateTime  @default(now())
+   archivedAt      DateTime?
+   bots            Bot[]
++  hireRequests    HireRequest[]
+ 
+   @@unique([spaceId, userId, name])
+   @@index([spaceId, userId, createdAt])
+   @@map("teams")
+ }
+ 
++/// A team lead asks for a worker; the chief approves and appoints. Never self-appointed.
++model HireRequest {
++  id                String    @id @default(cuid())
++  spaceId           String
++  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
++  teamId            String
++  team              Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
++  requestedByBotId  String
++  roleName          String
++  reason            String?
++  tools             Json      @default("[]")
++  status            String    @default("pending")
++  approvedByBotId   String?
++  createdAt         DateTime  @default(now())
++  resolvedAt        DateTime?
++
++  @@index([spaceId, status])
++  @@index([teamId, status])
++  @@map("hire_requests")
++}
++
+ model BotSection {
+   id        String      @id @default(cuid())
+   spaceId   String

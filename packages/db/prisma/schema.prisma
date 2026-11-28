@@ -700,6 +700,7 @@ model Space {
   bots                        Bot[]
   botSections                 BotSection[]
   teams                       Team[]
+  hireRequests                HireRequest[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
@@ -1110,10 +1111,32 @@ model Team {
   createdAt       DateTime  @default(now())
   archivedAt      DateTime?
   bots            Bot[]
+  hireRequests    HireRequest[]
 
   @@unique([spaceId, userId, name])
   @@index([spaceId, userId, createdAt])
   @@map("teams")
+}
+
+/// A team lead asks for a worker; the chief approves and appoints. Never self-appointed.
+model HireRequest {
+  id                String    @id @default(cuid())
+  spaceId           String
+  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  teamId            String
+  team              Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  requestedByBotId  String
+  roleName          String
+  reason            String?
+  tools             Json      @default("[]")
+  status            String    @default("pending")
+  approvedByBotId   String?
+  createdAt         DateTime  @default(now())
+  resolvedAt        DateTime?
+
+  @@index([spaceId, status])
+  @@index([teamId, status])
+  @@map("hire_requests")
 }
 
 model BotSection {
