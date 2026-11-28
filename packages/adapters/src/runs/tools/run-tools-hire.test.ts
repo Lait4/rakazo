@@ -1,6 +1,12 @@
 import { recordAuditEvent } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { spawnBot } from "../../bots/child-bots.js";
 import { hireTools } from "./run-tools-hire.js";
+
+vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  spawnBot: vi.fn(),
+}));
 
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -32,6 +38,8 @@ function fakeCtx(bot: { isTeamLead: boolean; teamId: string | null }) {
 
 beforeEach(() => {
   vi.mocked(recordAuditEvent).mockClear();
+  vi.mocked(spawnBot).mockReset();
+  vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
 });
 
 describe("request_hire", () => {
@@ -68,5 +76,89 @@ describe("request_hire", () => {
       error: "team_id and role_name are required.",
     });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
+  const updateBot = vi.fn(async () => undefined);
+  const updateRequest = vi.fn(async () => undefined);
+  const ctx = {
+    deps: {
+      prisma: {
+        bot: { update: updateBot },
+        hireRequest: { findFirst: async () => request, update: updateRequest },
+      },
+    },
+    run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+    bot: { id: "chief-1", name: "Chief", spaceId: "space-1", isChief: chief },
+    thread: { id: "thread-1" },
+    runId: "run-1",
+  };
+  const call = (args: Record<string, unknown>) =>
+    hireTools.approve_hire!(
+      ctx as never,
+      {
+        name: "approve_hire",
+        args,
+        effectKey: "effect-1",
+        finish: async (result: unknown) => result,
+        persistEffectResult: async () => true,
+      } as never,
+    );
+  return { call, updateBot, updateRequest };
+}
+
+const pending = {
+  id: "hire-1",
+  teamId: "team-1",
+  roleName: "Researcher",
+  tools: ["web_search"],
+  status: "pending",
+};
+
+describe("approve_hire", () => {
+  it("refuses a non-chief", async () => {
+    const { call } = fakeChiefCtx(false, pending);
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+      error: "Only the chief can appoint a worker.",
+    });
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("refuses when hiring is off", async () => {
+    vi.stubEnv("RAKAZO_HIRING_MODE", "off");
+    const { call } = fakeChiefCtx(true, pending);
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+      error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce.",
+    });
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("appoints from a pending request and binds the worker to its team", async () => {
+    vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-1", name: "Researcher" } as never);
+    const { call, updateBot, updateRequest } = fakeChiefCtx(true, pending);
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+      botId: "worker-1",
+      name: "Researcher",
+    });
+    expect(spawnBot).toHaveBeenCalledOnce();
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "worker-1" },
+      data: { teamId: "team-1", appointedByBotId: "chief-1" },
+    });
+    expect(updateRequest).toHaveBeenCalledWith({
+      where: { id: "hire-1" },
+      data: expect.objectContaining({ status: "approved", approvedByBotId: "chief-1" }),
+    });
+    expect(recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "hire.approved" }),
+    );
+  });
+
+  it("does not mark a failed spawn as approved", async () => {
+    vi.mocked(spawnBot).mockResolvedValue({ error: "no room" } as never);
+    const { call, updateRequest } = fakeChiefCtx(true, pending);
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({ error: "no room" });
+    expect(updateRequest).not.toHaveBeenCalled();
   });
 });

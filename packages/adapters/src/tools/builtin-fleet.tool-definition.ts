@@ -157,20 +157,36 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "request_hire",
     description:
-      "Ask the chief to appoint a worker for your team. Only a team lead may call this, and only for its own team. The worker is not created until the chief approves; never call spawn_bot for a hire.",
+      "Ask the chief to appoint a worker for your team. Only a team lead, only for its own team. No bot is created until the chief approves.",
     inputSchema: {
       type: "object",
       properties: {
         team_id: { type: "string", description: "Id of your own team." },
-        role_name: { type: "string", description: "Short name of the worker role." },
-        reason: { type: "string", description: "Why the team needs this worker." },
+        role_name: { type: "string", description: "Worker role name." },
+        reason: { type: "string", description: "Why needed." },
         tools: {
           type: "array",
           items: { type: "string" },
-          description: "Tools the worker needs, no more.",
+          description: "Tools the worker needs.",
         },
       },
       required: ["team_id", "role_name"],
+    },
+  },
+  {
+    name: "approve_hire",
+    description:
+      "The chief alone appoints a worker from a pending request. The new bot joins that team and records who appointed it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        request_id: { type: "string", description: "Pending request id." },
+        name: { type: "string", description: "Worker name; defaults to role." },
+        description: { type: "string" },
+        instructions: { type: "string", description: "Private instructions." },
+        prompt: { type: "string", description: "Optional first task." },
+      },
+      required: ["request_id"],
     },
   },
   {

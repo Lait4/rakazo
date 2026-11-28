@@ -1,6 +1,13 @@
 import { recordAuditEvent } from "@rakazo/db";
+import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+import { spawnBot } from "../../bots/child-bots.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+
+/** Off by default, like the role ceiling. Only `enforce` lets the chief actually appoint. */
+function hiringEnforced(): boolean {
+  return (process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce";
+}
 
 /**
  * A team lead asks for a worker. The request is inert until the chief approves it;
@@ -47,6 +54,65 @@ async function requestHire(ctx: RunContext, call: ToolCall) {
   return call.finish({ ok: true, requestId: created.id, status: "pending" });
 }
 
+/**
+ * The chief alone turns an approved request into a worker. The new bot is bound to the
+ * team and records who appointed it, so no worker exists without a request and a chief.
+ */
+async function approveHire(ctx: RunContext, call: ToolCall) {
+  const { deps, run, runId, bot } = ctx;
+  const { name, args, effectKey } = call;
+  if (!hiringEnforced())
+    return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
+  if (!bot.isChief) return call.finish({ error: "Only the chief can appoint a worker." });
+
+  const requestId = String(args.request_id ?? args.requestId ?? "");
+  const request = await deps.prisma.hireRequest.findFirst({
+    where: { id: requestId, spaceId: run.spaceId, status: "pending" },
+  });
+  if (!request)
+    return call.finish({ error: "No pending hire request with that id in this space." });
+
+  const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
+  const spawned = await spawnBot(deps, {
+    spawnedBy: {
+      id: bot.id,
+      name: bot.name,
+      spaceId: bot.spaceId,
+      userId: run.userId,
+    },
+    runId,
+    spawnKey: effectKey,
+    name: String(args.name ?? request.roleName),
+    description: args.description ? String(args.description) : `Worker: ${request.roleName}`,
+    instructions: args.instructions
+      ? String(args.instructions)
+      : `Role: ${request.roleName}. Tools you may use: ${toolList.join(", ") || "none"}.`,
+    prompt: args.prompt ? String(args.prompt) : undefined,
+  });
+  if ("error" in spawned) return call.finish(spawned);
+
+  await deps.prisma.bot.update({
+    where: { id: spawned.botId },
+    data: { teamId: request.teamId, appointedByBotId: bot.id },
+  });
+  await deps.prisma.hireRequest.update({
+    where: { id: request.id },
+    data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
+  });
+  await recordAuditEvent({
+    action: "hire.approved",
+    actor: { type: "bot", id: bot.id, label: bot.name },
+    spaceId: run.spaceId,
+    target: { type: "bot", id: spawned.botId, label: spawned.name },
+    runId: run.id,
+    threadId: ctx.thread.id,
+    metadata: { hireRequestId: request.id, teamId: request.teamId, roleName: request.roleName },
+  });
+  if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);
+  return spawned;
+}
+
 export const hireTools: ToolHandlers = {
   request_hire: requestHire,
+  approve_hire: approveHire,
 };

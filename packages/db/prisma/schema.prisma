@@ -1039,6 +1039,7 @@ model Bot {
   teamId            String?
   team              Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
   isTeamLead        Boolean           @default(false)
+  isChief           Boolean           @default(false)
   appointedByBotId  String?
   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
   children          Bot[]             @relation("BotChildren")

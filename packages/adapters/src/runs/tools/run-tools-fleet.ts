@@ -190,6 +190,12 @@ export const fleetTools: ToolHandlers = {
   async spawn_bot(ctx, call) {
     const { deps, run, runId, bot, thread } = ctx;
     const { name, args, effectKey } = call;
+    // Our change (0010): with hiring enforced, only the chief may create a bot. A team lead
+    // requests a worker; the chief appoints it with approve_hire. Off by default.
+    if ((process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce" && !bot.isChief)
+      return call.finish({
+        error: "Only the chief can create bots. Ask your team lead to request a worker.",
+      });
     const computerModeArg = args.computer_mode;
     let computerMode: "team" | "dedicated" | undefined;
     if (computerModeArg != null && computerModeArg !== "") {

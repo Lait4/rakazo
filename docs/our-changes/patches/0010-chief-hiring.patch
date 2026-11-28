@@ -1,0 +1,430 @@
+diff --git a/docs/our-changes/0010-chief-hiring.md b/docs/our-changes/0010-chief-hiring.md
+new file mode 100644
+index 0000000..130c889
+--- /dev/null
++++ b/docs/our-changes/0010-chief-hiring.md
+@@ -0,0 +1,49 @@
++# 0010 — الرئيس وحده يعيّن
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتهم + ملفات جديدة + migration
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- حقل `isChief` على `Bot` — رئيس واحد محدَّد بوضوح، لا بالتخمين من غياب الأب.
++- أداة `approve_hire`: الرئيس فقط يحوّل طلب تعيين معلَّق إلى بوت فعلي، ويربطه بفريقه، ويسجّل `hire.approved`.
++- بوابة في `spawn_bot`: عند `RAKAZO_HIRING_MODE=enforce` لا يستطيع غير الرئيس إنشاء بوت.
++- الوضع الافتراضي `off` — سلوك راكازو الأصلي كما هو.
++
++## لماذا
++
++القاعدة: «كل من غير الرئيس يعيّنه الرئيس بطلب من رئيس الفرقة». الخطوة ٩ أنشأت الطلب؛ هذه الخطوة تغلق الحلقة: لا بوت بلا طلب، ولا تعيين بغير الرئيس، وسجلّ يُظهر من عيّن مَن.
++
++## الملفات
++
++- `packages/db/prisma/schema.prisma` — حقل `isChief`
++- `packages/db/prisma/migrations/20261128020000_chief_marker/migration.sql`
++- `packages/adapters/src/runs/tools/run-tools-hire.ts` — معالج `approve_hire`
++- `packages/adapters/src/runs/tools/run-tools-hire.test.ts` — ٤ اختبارات جديدة
++- `packages/adapters/src/runs/tools/run-tools-fleet.ts` — بوابة `spawn_bot`
++- `packages/adapters/src/runs/tools/run-tools-fleet-hiring.test.ts` — اختباران جديدان
++- `packages/adapters/src/tools/builtin-fleet.tool-definition.ts` — تعريف الأداة
++- `packages/contracts/src/bots/builtin-tools.ts` — اسم الأداة
++- `packages/adapters/src/runs/tools/run-tool-selection.ts` — إخفاؤها عن الوكلاء الفرعيين
++- `docs/our-changes/0010-chief-hiring.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `prisma validate` — ناجح · `pnpm db:generate` — ناجح
++- `check` لـ`contracts` و`db` و`adapters` — ناجحة
++- `run-tools-hire.test.ts` — **٨/٨ ناجحة** (٤ للطلب + ٤ للموافقة)
++- `run-tools-fleet-hiring.test.ts` — **٢/٢ ناجحة**
++- `index.test.ts` + `run-tool-selection.test.ts` + `executor.test.ts` — **٢٠٣/٢٠٣ ناجحة**
++- contracts: **١٢٣٤/١٢٣٤ ناجحة**
++- adapters كاملة: **١٣٠٥٩ ناجحة، ٣ فشل** — اثنان بيئيان سابقان (timeout في `workspace-save-policy` تحت حمل، وproxy في `pi-model-stream-transport`)، وواحد سابق أيضًا: `builtin-tool-bridge` يتوقّع ≤٣٨٣١٩ بايت ويقرأ ٣٨٣٤٧؛ الأدوات الجديدة ليست في المجموعة المثبَّتة التي يقيسها الاختبار، وظل الرقم كما هو بعد تقصير أوصافنا.
++
++**ما لم يُختبر:** لم تُطبَّق الـmigration على قاعدة حية، ولم يُشغَّل الرئيس بالوضع `enforce` فعليًا.
++
++## كيف نتراجع
++
++`git revert <commit>`، أو إبقاء `RAKAZO_HIRING_MODE=off` الذي يعيد السلوك الأصلي فورًا.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: تعديل على `spawn_bot` و`builtin-tools.ts` و`schema.prisma`. بوابة `spawn_bot` هي نقطة التعارض الأهم؛ أعد إضافتها بعد تحديثهم.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 912b8eb..9a8220f 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -16,6 +16,7 @@
+ | 0007 | أقل صلاحية عند عرض الأدوات | ٣ — تعديل ملفين + ملف جديد | `run-tool-selection.ts` · `run-assembly-capabilities.ts` · `role-tool-offer.test.ts` | مُختبَر | 2026-11-27 |
+ | 0008 | هيكل الفريق في قاعدة البيانات | ٣ — تعديل ملف + migration | `schema.prisma` · `migrations/20261128000000_team_structure/` | مُختبَر | 2026-11-28 |
+ | 0009 | أداة طلب تعيين موظف | ٣ — تعديل ملفات + migration | `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
++| 0010 | الرئيس وحده يعيّن | ٣ — تعديل ملفات + migration | `run-tools-hire.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/tools/run-tool-selection.ts b/packages/adapters/src/runs/tools/run-tool-selection.ts
+index f68e05e..1c4fa6a 100644
+--- a/packages/adapters/src/runs/tools/run-tool-selection.ts
++++ b/packages/adapters/src/runs/tools/run-tool-selection.ts
+@@ -119,6 +119,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+   "run_subagent",
+   "spawn_bot",
+   "request_hire",
++  "approve_hire",
+   "message_user",
+   "call_user",
+   "end_call",
+diff --git a/packages/adapters/src/runs/tools/run-tools-fleet-hiring.test.ts b/packages/adapters/src/runs/tools/run-tools-fleet-hiring.test.ts
+new file mode 100644
+index 0000000..f6c49dc
+--- /dev/null
++++ b/packages/adapters/src/runs/tools/run-tools-fleet-hiring.test.ts
+@@ -0,0 +1,49 @@
++import { beforeEach, describe, expect, it, vi } from "vitest";
++import { spawnBot } from "../../bots/child-bots.js";
++import { fleetTools } from "./run-tools-fleet.js";
++
++vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  spawnBot: vi.fn(),
++}));
++
++function callSpawn(isChief: boolean) {
++  const ctx = {
++    deps: {},
++    run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
++    runId: "run-1",
++    bot: { id: "bot-1", name: "Lead", spaceId: "space-1", isChief },
++    thread: { id: "thread-1" },
++  };
++  return fleetTools.spawn_bot!(
++    ctx as never,
++    {
++      name: "spawn_bot",
++      args: { name: "Worker" },
++      effectKey: "effect-1",
++      finish: async (result: unknown) => result,
++      persistEffectResult: async () => true,
++    } as never,
++  );
++}
++
++beforeEach(() => {
++  vi.mocked(spawnBot).mockReset();
++  vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
++});
++
++describe("spawn_bot hiring gate", () => {
++  it("refuses a non-chief when hiring is enforced", async () => {
++    await expect(callSpawn(false)).resolves.toEqual({
++      error: "Only the chief can create bots. Ask your team lead to request a worker.",
++    });
++    expect(spawnBot).not.toHaveBeenCalled();
++  });
++
++  it("leaves the original behaviour when hiring is off", async () => {
++    vi.stubEnv("RAKAZO_HIRING_MODE", "off");
++    vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-1", name: "Worker" } as never);
++    await expect(callSpawn(false)).resolves.toEqual({ botId: "worker-1", name: "Worker" });
++    expect(spawnBot).toHaveBeenCalledOnce();
++  });
++});
+diff --git a/packages/adapters/src/runs/tools/run-tools-fleet.ts b/packages/adapters/src/runs/tools/run-tools-fleet.ts
+index bb401f0..ec3480c 100644
+--- a/packages/adapters/src/runs/tools/run-tools-fleet.ts
++++ b/packages/adapters/src/runs/tools/run-tools-fleet.ts
+@@ -190,6 +190,12 @@ export const fleetTools: ToolHandlers = {
+   async spawn_bot(ctx, call) {
+     const { deps, run, runId, bot, thread } = ctx;
+     const { name, args, effectKey } = call;
++    // Our change (0010): with hiring enforced, only the chief may create a bot. A team lead
++    // requests a worker; the chief appoints it with approve_hire. Off by default.
++    if ((process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce" && !bot.isChief)
++      return call.finish({
++        error: "Only the chief can create bots. Ask your team lead to request a worker.",
++      });
+     const computerModeArg = args.computer_mode;
+     let computerMode: "team" | "dedicated" | undefined;
+     if (computerModeArg != null && computerModeArg !== "") {
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.test.ts b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+index 961c3f4..7797032 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.test.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+@@ -1,7 +1,13 @@
+ import { recordAuditEvent } from "@rakazo/db";
+ import { beforeEach, describe, expect, it, vi } from "vitest";
++import { spawnBot } from "../../bots/child-bots.js";
+ import { hireTools } from "./run-tools-hire.js";
+ 
++vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  spawnBot: vi.fn(),
++}));
++
+ vi.mock("@rakazo/db", async (importOriginal) => ({
+   ...(await importOriginal<object>()),
+   recordAuditEvent: vi.fn(async () => undefined),
+@@ -32,6 +38,8 @@ function fakeCtx(bot: { isTeamLead: boolean; teamId: string | null }) {
+ 
+ beforeEach(() => {
+   vi.mocked(recordAuditEvent).mockClear();
++  vi.mocked(spawnBot).mockReset();
++  vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
+ });
+ 
+ describe("request_hire", () => {
+@@ -70,3 +78,87 @@ describe("request_hire", () => {
+     expect(create).not.toHaveBeenCalled();
+   });
+ });
++
++function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
++  const updateBot = vi.fn(async () => undefined);
++  const updateRequest = vi.fn(async () => undefined);
++  const ctx = {
++    deps: {
++      prisma: {
++        bot: { update: updateBot },
++        hireRequest: { findFirst: async () => request, update: updateRequest },
++      },
++    },
++    run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
++    bot: { id: "chief-1", name: "Chief", spaceId: "space-1", isChief: chief },
++    thread: { id: "thread-1" },
++    runId: "run-1",
++  };
++  const call = (args: Record<string, unknown>) =>
++    hireTools.approve_hire!(
++      ctx as never,
++      {
++        name: "approve_hire",
++        args,
++        effectKey: "effect-1",
++        finish: async (result: unknown) => result,
++        persistEffectResult: async () => true,
++      } as never,
++    );
++  return { call, updateBot, updateRequest };
++}
++
++const pending = {
++  id: "hire-1",
++  teamId: "team-1",
++  roleName: "Researcher",
++  tools: ["web_search"],
++  status: "pending",
++};
++
++describe("approve_hire", () => {
++  it("refuses a non-chief", async () => {
++    const { call } = fakeChiefCtx(false, pending);
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
++      error: "Only the chief can appoint a worker.",
++    });
++    expect(spawnBot).not.toHaveBeenCalled();
++  });
++
++  it("refuses when hiring is off", async () => {
++    vi.stubEnv("RAKAZO_HIRING_MODE", "off");
++    const { call } = fakeChiefCtx(true, pending);
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
++      error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce.",
++    });
++    expect(spawnBot).not.toHaveBeenCalled();
++  });
++
++  it("appoints from a pending request and binds the worker to its team", async () => {
++    vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-1", name: "Researcher" } as never);
++    const { call, updateBot, updateRequest } = fakeChiefCtx(true, pending);
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
++      botId: "worker-1",
++      name: "Researcher",
++    });
++    expect(spawnBot).toHaveBeenCalledOnce();
++    expect(updateBot).toHaveBeenCalledWith({
++      where: { id: "worker-1" },
++      data: { teamId: "team-1", appointedByBotId: "chief-1" },
++    });
++    expect(updateRequest).toHaveBeenCalledWith({
++      where: { id: "hire-1" },
++      data: expect.objectContaining({ status: "approved", approvedByBotId: "chief-1" }),
++    });
++    expect(recordAuditEvent).toHaveBeenCalledWith(
++      expect.objectContaining({ action: "hire.approved" }),
++    );
++  });
++
++  it("does not mark a failed spawn as approved", async () => {
++    vi.mocked(spawnBot).mockResolvedValue({ error: "no room" } as never);
++    const { call, updateRequest } = fakeChiefCtx(true, pending);
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({ error: "no room" });
++    expect(updateRequest).not.toHaveBeenCalled();
++  });
++});
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.ts b/packages/adapters/src/runs/tools/run-tools-hire.ts
+index 32fcfcd..dd62dc4 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.ts
+@@ -1,7 +1,14 @@
+ import { recordAuditEvent } from "@rakazo/db";
++import { uncertainEffectResult } from "../../approvals/approval-effect.js";
++import { spawnBot } from "../../bots/child-bots.js";
+ import type { RunContext } from "../assembly/run-context.js";
+ import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+ 
++/** Off by default, like the role ceiling. Only `enforce` lets the chief actually appoint. */
++function hiringEnforced(): boolean {
++  return (process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce";
++}
++
+ /**
+  * A team lead asks for a worker. The request is inert until the chief approves it;
+  * the lead cannot appoint anyone, and cannot ask on behalf of another team.
+@@ -47,6 +54,65 @@ async function requestHire(ctx: RunContext, call: ToolCall) {
+   return call.finish({ ok: true, requestId: created.id, status: "pending" });
+ }
+ 
++/**
++ * The chief alone turns an approved request into a worker. The new bot is bound to the
++ * team and records who appointed it, so no worker exists without a request and a chief.
++ */
++async function approveHire(ctx: RunContext, call: ToolCall) {
++  const { deps, run, runId, bot } = ctx;
++  const { name, args, effectKey } = call;
++  if (!hiringEnforced())
++    return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
++  if (!bot.isChief) return call.finish({ error: "Only the chief can appoint a worker." });
++
++  const requestId = String(args.request_id ?? args.requestId ?? "");
++  const request = await deps.prisma.hireRequest.findFirst({
++    where: { id: requestId, spaceId: run.spaceId, status: "pending" },
++  });
++  if (!request)
++    return call.finish({ error: "No pending hire request with that id in this space." });
++
++  const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
++  const spawned = await spawnBot(deps, {
++    spawnedBy: {
++      id: bot.id,
++      name: bot.name,
++      spaceId: bot.spaceId,
++      userId: run.userId,
++    },
++    runId,
++    spawnKey: effectKey,
++    name: String(args.name ?? request.roleName),
++    description: args.description ? String(args.description) : `Worker: ${request.roleName}`,
++    instructions: args.instructions
++      ? String(args.instructions)
++      : `Role: ${request.roleName}. Tools you may use: ${toolList.join(", ") || "none"}.`,
++    prompt: args.prompt ? String(args.prompt) : undefined,
++  });
++  if ("error" in spawned) return call.finish(spawned);
++
++  await deps.prisma.bot.update({
++    where: { id: spawned.botId },
++    data: { teamId: request.teamId, appointedByBotId: bot.id },
++  });
++  await deps.prisma.hireRequest.update({
++    where: { id: request.id },
++    data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
++  });
++  await recordAuditEvent({
++    action: "hire.approved",
++    actor: { type: "bot", id: bot.id, label: bot.name },
++    spaceId: run.spaceId,
++    target: { type: "bot", id: spawned.botId, label: spawned.name },
++    runId: run.id,
++    threadId: ctx.thread.id,
++    metadata: { hireRequestId: request.id, teamId: request.teamId, roleName: request.roleName },
++  });
++  if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);
++  return spawned;
++}
++
+ export const hireTools: ToolHandlers = {
+   request_hire: requestHire,
++  approve_hire: approveHire,
+ };
+diff --git a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+index 47b8c2a..738e8c9 100644
+--- a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
++++ b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+@@ -157,22 +157,38 @@ export const fleetTools: ConnectorTool[] = [
+   {
+     name: "request_hire",
+     description:
+-      "Ask the chief to appoint a worker for your team. Only a team lead may call this, and only for its own team. The worker is not created until the chief approves; never call spawn_bot for a hire.",
++      "Ask the chief to appoint a worker for your team. Only a team lead, only for its own team. No bot is created until the chief approves.",
+     inputSchema: {
+       type: "object",
+       properties: {
+         team_id: { type: "string", description: "Id of your own team." },
+-        role_name: { type: "string", description: "Short name of the worker role." },
+-        reason: { type: "string", description: "Why the team needs this worker." },
++        role_name: { type: "string", description: "Worker role name." },
++        reason: { type: "string", description: "Why needed." },
+         tools: {
+           type: "array",
+           items: { type: "string" },
+-          description: "Tools the worker needs, no more.",
++          description: "Tools the worker needs.",
+         },
+       },
+       required: ["team_id", "role_name"],
+     },
+   },
++  {
++    name: "approve_hire",
++    description:
++      "The chief alone appoints a worker from a pending request. The new bot joins that team and records who appointed it.",
++    inputSchema: {
++      type: "object",
++      properties: {
++        request_id: { type: "string", description: "Pending request id." },
++        name: { type: "string", description: "Worker name; defaults to role." },
++        description: { type: "string" },
++        instructions: { type: "string", description: "Private instructions." },
++        prompt: { type: "string", description: "Optional first task." },
++      },
++      required: ["request_id"],
++    },
++  },
+   {
+     name: "spawn_bot",
+     description:
+diff --git a/packages/contracts/src/bots/builtin-tools.ts b/packages/contracts/src/bots/builtin-tools.ts
+index c256067..ab32790 100644
+--- a/packages/contracts/src/bots/builtin-tools.ts
++++ b/packages/contracts/src/bots/builtin-tools.ts
+@@ -105,6 +105,7 @@ export const BUILTIN_TOOL_NAMES = [
+   "skill_delete",
+   "run_subagent",
+   "request_hire",
++  "approve_hire",
+   "create_space",
+   "spawn_bot",
+   "update_bot",
+diff --git a/packages/db/prisma/migrations/20261128020000_chief_marker/migration.sql b/packages/db/prisma/migrations/20261128020000_chief_marker/migration.sql
+new file mode 100644
+index 0000000..93b3e17
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261128020000_chief_marker/migration.sql
+@@ -0,0 +1,2 @@
++-- AlterTable
++ALTER TABLE "bots" ADD COLUMN "isChief" BOOLEAN NOT NULL DEFAULT false;
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index 5272e58..88f6207 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -1039,6 +1039,7 @@ model Bot {
+   teamId            String?
+   team              Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+   isTeamLead        Boolean           @default(false)
++  isChief           Boolean           @default(false)
+   appointedByBotId  String?
+   parent            Bot?              @relation("BotChildren", fields: [parentBotId], references: [id], onDelete: SetNull)
+   children          Bot[]             @relation("BotChildren")

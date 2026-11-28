@@ -119,6 +119,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "spawn_bot",
   "request_hire",
+  "approve_hire",
   "message_user",
   "call_user",
   "end_call",
