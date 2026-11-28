@@ -1,0 +1,165 @@
+diff --git a/apps/api/src/http/heartbeat.test.ts b/apps/api/src/http/heartbeat.test.ts
+index c12c499..7d48950 100644
+--- a/apps/api/src/http/heartbeat.test.ts
++++ b/apps/api/src/http/heartbeat.test.ts
+@@ -16,6 +16,7 @@ const deps = (overrides: Partial<HeartbeatDeps> = {}): HeartbeatDeps => ({
+   lastModelUses: async () => [
+     { provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" },
+   ],
++  runningRuns: async () => ({ count: 2, oldestAgeSec: 91 }),
+   ...overrides,
+ });
+ 
+@@ -30,6 +31,8 @@ describe("heartbeat route", () => {
+       db: true,
+       lastRunAt: "2026-11-27T01:02:03.000Z",
+       lastModelUses: [{ provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" }],
++      runningRuns: 2,
++      oldestRunningAgeSec: 91,
+     });
+     expect(typeof body.roleMode).toBe("string");
+     expect(typeof body.roleRoles).toBe("number");
+diff --git a/apps/api/src/http/heartbeat.ts b/apps/api/src/http/heartbeat.ts
+index 5ff542f..371a217 100644
+--- a/apps/api/src/http/heartbeat.ts
++++ b/apps/api/src/http/heartbeat.ts
+@@ -40,11 +40,15 @@ async function databaseUp(check: () => Promise<unknown>): Promise<boolean> {
+ 
+ export type ModelUse = { provider: string; model: string; at: string };
+ 
++export type RunningRuns = { count: number; oldestAgeSec: number | null };
++
+ export type HeartbeatDeps = {
+   database: () => Promise<unknown>;
+   lastCompletedRun: () => Promise<Date | null>;
+   /** Provider/model, never a credential id or secret. */
+   lastModelUses: () => Promise<ModelUse[]>;
++  /** Counts and age only — enough to notice a run that started but never succeeded. */
++  runningRuns?: () => Promise<RunningRuns>;
+ };
+ 
+ function diskFreePercent(): number | null {
+@@ -80,16 +84,32 @@ export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
+         model: row.model,
+         at: (row._max.createdAt ?? new Date(0)).toISOString(),
+       })),
++    runningRuns: async () => {
++      const count = await prisma.run.count({ where: { status: "running" } });
++      if (count === 0) return { count: 0, oldestAgeSec: null };
++      const oldest = await prisma.run.findFirst({
++        where: { status: "running" },
++        orderBy: { createdAt: "asc" },
++        select: { createdAt: true },
++      });
++      return {
++        count,
++        oldestAgeSec: oldest
++          ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
++          : null,
++      };
++    },
+   };
+ }
+ 
+ export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
+   const app = new Hono();
+   app.get("/heartbeat", async (c) => {
+-    const [dbOk, lastRun, lastModelUses] = await Promise.all([
++    const [dbOk, lastRun, lastModelUses, running] = await Promise.all([
+       databaseUp(deps.database),
+       bestEffort("heartbeat.lastCompletedRun", deps.lastCompletedRun()),
+       bestEffort("heartbeat.lastModelUses", deps.lastModelUses()),
++      bestEffort("heartbeat.runningRuns", deps.runningRuns?.() ?? Promise.resolve(undefined)),
+     ]);
+     const rolePolicy = getRolePolicy();
+     const body: Record<string, unknown> = {
+@@ -99,6 +119,9 @@ export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
+       db: dbOk,
+       lastRunAt: lastRun ? lastRun.toISOString() : null,
+       lastModelUses,
++      ...(running
++        ? { runningRuns: running.count, oldestRunningAgeSec: running.oldestAgeSec }
++        : {}),
+       diskFreePct: diskFreePercent(),
+       roleMode: rolePolicy.mode,
+       // Counts only: enough to see that the ceiling file loaded, never a role or bot name.
+diff --git a/docs/our-changes/0015-stuck-runs.md b/docs/our-changes/0015-stuck-runs.md
+new file mode 100644
+index 0000000..5600404
+--- /dev/null
++++ b/docs/our-changes/0015-stuck-runs.md
+@@ -0,0 +1,38 @@
++# 0015 — تنبيه التشغيلات العالقة
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفين موجودين
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- النبضة تنشر عدّاد التشغيلات `running` وعمر أقدمها بالثواني — أرقام فقط بلا أسماء.
++- المراقب الخارجي يطلق إنذار `stuck-run` إذا تجاوز العمر `RAKAZO_WATCH_STUCK_SEC` (افتراضي ٩٠٠ ثانية).
++- الوظيفة اختيارية: المستهلكون القدامى الذين لا يمرّرون `runningRuns` لا ينكسرون.
++
++## لماذا
++
++النبضة وحدها ترى أن النظام حيّ، لكنها لا ترى أن مهمة بدأت ولم تنتهِ. «بدأ ولم يعد» هو الفشل الصامت الذي لا يظهر في سجل النجاح.
++
++## الملفات
++
++- `apps/api/src/http/heartbeat.ts` — عدّاد وعمر أقدم تشغيل
++- `apps/api/src/http/heartbeat.test.ts` — توسيع اختبار
++- `scripts/watch-heartbeat.mjs` — إنذار `stuck-run`
++- `docs/our-changes/0015-stuck-runs.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/api check` — ناجح
++- `heartbeat.test.ts` — **٢/٢**
++- `node --check scripts/watch-heartbeat.mjs` — ناجح
++
++**ما لم يُختبر:** لم يُشغَّل المراقب ضد API حيّ بهذه الحقول.
++
++## كيف نتراجع
++
++`git revert <commit>`؛ الوظيفة الاختيارية تعني أن النسخ القديمة من المستهلكين لا تنكسر.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: تعديل على `heartbeat.ts` و`watch-heartbeat.mjs` — الملفان من ملفات 0003 أصلًا.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 585021b..a66c76b 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -21,6 +21,7 @@
+ | 0012 | عقد الدليل | ٣ — تعديل ملفات + migration | `ticket-tools.ts` · `board.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0013 | ميزانية الوكيل قبل التفويض | ٣ — تعديل ملفات + ملف جديد | `agent-budget.*` · `run-tools-messaging.ts` · `run-tools-hire.ts` | مُختبَر | 2026-11-28 |
+ | 0014 | إجازة الصلاحية تنتهي تلقائيًا | ٣ — تعديل ملفات + migration | `role-lease.*` · `run-tool-gate.ts` · `run-tools-hire.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
++| 0015 | تنبيه التشغيلات العالقة | ٣ — تعديل ملفين | `heartbeat.ts` · `heartbeat.test.ts` · `watch-heartbeat.mjs` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/scripts/watch-heartbeat.mjs b/scripts/watch-heartbeat.mjs
+index f96f97b..f33a6a2 100644
+--- a/scripts/watch-heartbeat.mjs
++++ b/scripts/watch-heartbeat.mjs
+@@ -18,6 +18,7 @@ const alertWebhook = process.env.RAKAZO_ALERT_WEBHOOK;
+ const intervalMs = Number(process.env.RAKAZO_WATCH_INTERVAL_MS || 60_000);
+ const staleMs = Number(process.env.RAKAZO_WATCH_STALE_MS || 180_000);
+ const repeatAlertMs = Number(process.env.RAKAZO_WATCH_REPEAT_MS || 600_000);
++const stuckSec = Number(process.env.RAKAZO_WATCH_STUCK_SEC || 900);
+ 
+ let lastState = "unknown";
+ let lastAlertAt = 0;
+@@ -63,6 +64,11 @@ async function check() {
+   if (!Number.isFinite(age) || age > staleMs)
+     return alert("stale", `age=${Number.isFinite(age) ? age : "unknown"}ms`);
+   if (body.db === false) return alert("database-down", "database probe failed");
++  if (Number(body.oldestRunningAgeSec) > stuckSec)
++    return alert(
++      "stuck-run",
++      `oldest running run has no completion for ${body.oldestRunningAgeSec}s`,
++    );
+   if (lastState !== "ok") console.log(`[rakazo-watch] recovered at ${new Date().toISOString()}`);
+   lastState = "ok";
+   lastAlertAt = 0;

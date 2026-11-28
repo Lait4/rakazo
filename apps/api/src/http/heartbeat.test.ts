@@ -16,6 +16,7 @@ const deps = (overrides: Partial<HeartbeatDeps> = {}): HeartbeatDeps => ({
   lastModelUses: async () => [
     { provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" },
   ],
+  runningRuns: async () => ({ count: 2, oldestAgeSec: 91 }),
   ...overrides,
 });
 
@@ -30,6 +31,8 @@ describe("heartbeat route", () => {
       db: true,
       lastRunAt: "2026-11-27T01:02:03.000Z",
       lastModelUses: [{ provider: "openai", model: "gpt-5", at: "2026-11-27T01:00:00.000Z" }],
+      runningRuns: 2,
+      oldestRunningAgeSec: 91,
     });
     expect(typeof body.roleMode).toBe("string");
     expect(typeof body.roleRoles).toBe("number");

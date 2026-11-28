@@ -40,11 +40,15 @@ async function databaseUp(check: () => Promise<unknown>): Promise<boolean> {
 
 export type ModelUse = { provider: string; model: string; at: string };
 
+export type RunningRuns = { count: number; oldestAgeSec: number | null };
+
 export type HeartbeatDeps = {
   database: () => Promise<unknown>;
   lastCompletedRun: () => Promise<Date | null>;
   /** Provider/model, never a credential id or secret. */
   lastModelUses: () => Promise<ModelUse[]>;
+  /** Counts and age only — enough to notice a run that started but never succeeded. */
+  runningRuns?: () => Promise<RunningRuns>;
 };
 
 function diskFreePercent(): number | null {
@@ -80,16 +84,32 @@ export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
         model: row.model,
         at: (row._max.createdAt ?? new Date(0)).toISOString(),
       })),
+    runningRuns: async () => {
+      const count = await prisma.run.count({ where: { status: "running" } });
+      if (count === 0) return { count: 0, oldestAgeSec: null };
+      const oldest = await prisma.run.findFirst({
+        where: { status: "running" },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      });
+      return {
+        count,
+        oldestAgeSec: oldest
+          ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
+          : null,
+      };
+    },
   };
 }
 
 export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
   const app = new Hono();
   app.get("/heartbeat", async (c) => {
-    const [dbOk, lastRun, lastModelUses] = await Promise.all([
+    const [dbOk, lastRun, lastModelUses, running] = await Promise.all([
       databaseUp(deps.database),
       bestEffort("heartbeat.lastCompletedRun", deps.lastCompletedRun()),
       bestEffort("heartbeat.lastModelUses", deps.lastModelUses()),
+      bestEffort("heartbeat.runningRuns", deps.runningRuns?.() ?? Promise.resolve(undefined)),
     ]);
     const rolePolicy = getRolePolicy();
     const body: Record<string, unknown> = {
@@ -99,6 +119,9 @@ export function heartbeatRoutes(deps: HeartbeatDeps): Hono {
       db: dbOk,
       lastRunAt: lastRun ? lastRun.toISOString() : null,
       lastModelUses,
+      ...(running
+        ? { runningRuns: running.count, oldestRunningAgeSec: running.oldestAgeSec }
+        : {}),
       diskFreePct: diskFreePercent(),
       roleMode: rolePolicy.mode,
       // Counts only: enough to see that the ceiling file loaded, never a role or bot name.

@@ -18,6 +18,7 @@ const alertWebhook = process.env.RAKAZO_ALERT_WEBHOOK;
 const intervalMs = Number(process.env.RAKAZO_WATCH_INTERVAL_MS || 60_000);
 const staleMs = Number(process.env.RAKAZO_WATCH_STALE_MS || 180_000);
 const repeatAlertMs = Number(process.env.RAKAZO_WATCH_REPEAT_MS || 600_000);
+const stuckSec = Number(process.env.RAKAZO_WATCH_STUCK_SEC || 900);
 
 let lastState = "unknown";
 let lastAlertAt = 0;
@@ -63,6 +64,11 @@ async function check() {
   if (!Number.isFinite(age) || age > staleMs)
     return alert("stale", `age=${Number.isFinite(age) ? age : "unknown"}ms`);
   if (body.db === false) return alert("database-down", "database probe failed");
+  if (Number(body.oldestRunningAgeSec) > stuckSec)
+    return alert(
+      "stuck-run",
+      `oldest running run has no completion for ${body.oldestRunningAgeSec}s`,
+    );
   if (lastState !== "ok") console.log(`[rakazo-watch] recovered at ${new Date().toISOString()}`);
   lastState = "ok";
   lastAlertAt = 0;
