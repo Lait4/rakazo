@@ -1,0 +1,36 @@
+diff --git a/config/roles.yaml b/config/roles.yaml
+index b5566f3..4b3697d 100644
+--- a/config/roles.yaml
++++ b/config/roles.yaml
+@@ -1,6 +1,7 @@
+ # سقف الأدوار — ملحقنا 0002، المنقّح في 0005.
+ # لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
+ # audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
++# الوضع المفعّل عند النشر: audit (أسبوع قياس قبل المنع).
+ #
+ # الدور سقف منع فقط: allow وdeny. الموافقات تبقى في محرك الموافقة الواحد،
+ # والمال يبقى في سقف الصرف الواحد. لا نكرّر أيًا منهما هنا حتى لا ننشئ مسارًا ثانيًا.
+@@ -73,6 +74,7 @@ roles:
+       - send_email
+       - request_purchase
+ 
+-# اربط معرّفات البوتات الفعلية هنا. فارغ الآن: في وضع audit سيُسجّل كل بوت
+-# كـ "بلا دور"، وهذا هو القياس المطلوب في الأسبوع ٠.
+-bots: {}
++# ربط البوتات الحقيقية: واحد رئيس وواحد رئيس فريق. بقية العمال تُضاف عند إنشائها.
++bots:
++  cmwwo2imvj4fufwj4lluqklv1: chief
++  cmwwoibrtxgr2jof8niixsult: researcher
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 91b7cc7..0b5ffd1 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -27,6 +27,8 @@
+ | 0018 | سجل بسلسلة تجزئة ومرساة | ٣ — تعديل ملفين + migration | `schema.prisma` · `audit-events.ts` | مُختبَر | 2026-11-28 |
+ | 0019 | دفتر الدروس بلا ذاكرة ثانية | ٣ — تعديل ملفين + ملف جديد | `lesson-journal.*` · `skill-tools.ts` · `builtin-fleet.tool-definition.ts` | مُختبَر | 2026-11-28 |
+ | 0020 | توافق اختبار أعمدة التدقيق | ٣ — تعديل ملفين | `audit-events.ts` · `run-tools-page-browser.test.ts` | مُختبَر | 2026-11-28 |
++| 0021 | ربط بوتات حقيقية بالأدوار | ٢ — إعداد | `config/roles.yaml` | مُطبَّق | 2026-11-28 |
++| 0022 | إصلاح سياق قاعدة بيانات النبضة | ٣ — تعديل ملف | `heartbeat.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
