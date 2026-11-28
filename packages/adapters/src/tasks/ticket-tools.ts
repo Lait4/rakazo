@@ -213,6 +213,7 @@ export async function updateTicket(
     id: string;
     title?: string;
     description?: string | null;
+    evidence?: string | null;
     priority?: string | null;
     status?: string;
     ownerBotId?: string;
@@ -230,11 +231,23 @@ export async function updateTicket(
       where: { id: data.id, spaceId: input.spaceId, boardId: board.id },
     });
     if (!current) return null;
+    // Our change (0012): a claim of "done" needs evidence. Off by default so existing
+    // board behaviour is untouched; enforce refuses the transition and keeps the row.
+    if (
+      (process.env.RAKAZO_EVIDENCE_MODE ?? "off") === "enforce" &&
+      data.status === "done" &&
+      !data.evidence &&
+      !current.evidence
+    )
+      return {
+        evidenceError: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
+      };
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.evidence !== undefined ? { evidence: data.evidence } : {}),
         ...(data.priority !== undefined ? { priority: data.priority ?? "normal" } : {}),
         ...(data.assigneeBotId !== undefined ? { assigneeBotId: data.assigneeBotId } : {}),
         ...(data.status !== undefined
@@ -253,6 +266,7 @@ export async function updateTicket(
     };
   });
   if (!result) return { error: "Ticket not found." };
+  if ("evidenceError" in result) return { error: result.evidenceError };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,

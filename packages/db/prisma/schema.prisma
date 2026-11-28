@@ -2746,6 +2746,9 @@ model Ticket {
   number          Int
   title           String
   description     String?
+  /// Evidence that the work was actually done. A ticket cannot reach `done` without it
+  /// when RAKAZO_EVIDENCE_MODE=enforce.
+  evidence        String?
   status          String    @default("todo")
   priority        String?
   assigneeBotId   String?

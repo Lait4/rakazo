@@ -1,0 +1,186 @@
+diff --git a/docs/our-changes/0012-evidence-contract.md b/docs/our-changes/0012-evidence-contract.md
+new file mode 100644
+index 0000000..8d58402
+--- /dev/null
++++ b/docs/our-changes/0012-evidence-contract.md
+@@ -0,0 +1,41 @@
++# 0012 — عقد الدليل
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتهم + migration
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- حقل `evidence` على التذكرة.
++- مع `RAKAZO_EVIDENCE_MODE=enforce` لا يمكن نقل تذكرة إلى `done` بلا دليل — رابط، ملف، أو نتيجة اختبار. الافتراضي `off` يحفظ السلوك الأصلي.
++- `updateTicket` يقبل `evidence` ويخزّنها، ويرفض الانتقال مع سبب مكتوب.
++
++## لماذا
++
++المبدأ: «لا تم بلا دليل، بل NOT OBSERVED». كلمة الموظف «خلصت» ليست حالة قابلة للفحص؛ الرابط أو نتيجة الاختبار هي الحالة. البحث المرجعي في `chief-strength-research.md` سجّل انخفاض الفشل الكاذب من ٢٢٫٨٪ إلى ٠٫٨٪ عند استخدام عقد دليل.
++
++## الملفات
++
++- `packages/db/prisma/schema.prisma` — حقل `evidence`
++- `packages/db/prisma/migrations/20261128030000_ticket_evidence/migration.sql`
++- `packages/contracts/src/artifacts/board.ts` — حقل `evidence` في `UpdateTicketInput`
++- `packages/adapters/src/tasks/ticket-tools.ts` — الفحص قبل الانتقال إلى `done`
++- `packages/adapters/src/tasks/ticket-tools.test.ts` — ٣ اختبارات جديدة
++- `docs/our-changes/0012-evidence-contract.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `prisma validate` · `db:generate` · `check` لـcontracts وdb وadapters — ناجحة
++- `ticket-tools.test.ts` — **٣٤/٣٤**، منها ٣ للدليل
++- `packages/adapters/src/tasks` كاملة — **٧١/٧١**
++- contracts كاملة — **١٢٣٤/١٢٣٤**
++
++**ما لم يُختبر:** لم يُفعّل الوضع `enforce` على قاعدة حية، ولم يُربط الدليل بمحقّق مستقل بعد.
++
++## كيف نتراجع
++
++`RAKAZO_EVIDENCE_MODE=off` يعيد السلوك فورًا، أو `git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: تعديل على `ticket-tools.ts` و`board.ts` و`schema.prisma` — ثلاث نقاط تعارض محتملة مع تحديثهم.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 6eefc8a..fe1cac9 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -18,6 +18,7 @@
+ | 0009 | أداة طلب تعيين موظف | ٣ — تعديل ملفات + migration | `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0010 | الرئيس وحده يعيّن | ٣ — تعديل ملفات + migration | `run-tools-hire.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0011 | منع الرئيس من منح نفسه صلاحية | ٣ — تعديل ملفاتنا | `run-tools-hire.ts` · `run-tools-hire.test.ts` | مُختبَر | 2026-11-28 |
++| 0012 | عقد الدليل | ٣ — تعديل ملفات + migration | `ticket-tools.ts` · `board.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/tasks/ticket-tools.test.ts b/packages/adapters/src/tasks/ticket-tools.test.ts
+index 36053dd..6cdff75 100644
+--- a/packages/adapters/src/tasks/ticket-tools.test.ts
++++ b/packages/adapters/src/tasks/ticket-tools.test.ts
+@@ -420,3 +420,44 @@ describe("ticket mutations", () => {
+     expect(s.prisma.$transaction).not.toHaveBeenCalled();
+   });
+ });
++
++describe("evidence contract", () => {
++  it("refuses done without evidence when enforced", async () => {
++    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
++    const s = mutationDeps();
++    await expect(
++      updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
++    ).resolves.toEqual({
++      error: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
++    });
++    expect(s.tx.ticket.update).not.toHaveBeenCalled();
++    expect(s.changes).not.toHaveBeenCalled();
++  });
++
++  it("accepts done when evidence is supplied", async () => {
++    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
++    const s = mutationDeps();
++    await expect(
++      updateTicket(s.deps, {
++        spaceId: "ws",
++        userId: "user-1",
++        id: "t1",
++        status: "done",
++        evidence: "https://example.com/test-result",
++      }),
++    ).resolves.toHaveProperty("ticket");
++    expect(s.tx.ticket.update).toHaveBeenCalledWith(
++      expect.objectContaining({
++        data: expect.objectContaining({ status: "done", evidence: "https://example.com/test-result" }),
++      }),
++    );
++  });
++
++  it("keeps the original behaviour when evidence checking is off", async () => {
++    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "off");
++    const s = mutationDeps();
++    await expect(
++      updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
++    ).resolves.toHaveProperty("ticket");
++  });
++});
+diff --git a/packages/adapters/src/tasks/ticket-tools.ts b/packages/adapters/src/tasks/ticket-tools.ts
+index 19cdaa3..52fd620 100644
+--- a/packages/adapters/src/tasks/ticket-tools.ts
++++ b/packages/adapters/src/tasks/ticket-tools.ts
+@@ -213,6 +213,7 @@ export async function updateTicket(
+     id: string;
+     title?: string;
+     description?: string | null;
++    evidence?: string | null;
+     priority?: string | null;
+     status?: string;
+     ownerBotId?: string;
+@@ -230,11 +231,23 @@ export async function updateTicket(
+       where: { id: data.id, spaceId: input.spaceId, boardId: board.id },
+     });
+     if (!current) return null;
++    // Our change (0012): a claim of "done" needs evidence. Off by default so existing
++    // board behaviour is untouched; enforce refuses the transition and keeps the row.
++    if (
++      (process.env.RAKAZO_EVIDENCE_MODE ?? "off") === "enforce" &&
++      data.status === "done" &&
++      !data.evidence &&
++      !current.evidence
++    )
++      return {
++        evidenceError: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
++      };
+     const row = await tx.ticket.update({
+       where: { id: current.id },
+       data: {
+         ...(data.title !== undefined ? { title: data.title } : {}),
+         ...(data.description !== undefined ? { description: data.description } : {}),
++        ...(data.evidence !== undefined ? { evidence: data.evidence } : {}),
+         ...(data.priority !== undefined ? { priority: data.priority ?? "normal" } : {}),
+         ...(data.assigneeBotId !== undefined ? { assigneeBotId: data.assigneeBotId } : {}),
+         ...(data.status !== undefined
+@@ -253,6 +266,7 @@ export async function updateTicket(
+     };
+   });
+   if (!result) return { error: "Ticket not found." };
++  if ("evidenceError" in result) return { error: result.evidenceError };
+   await deps.onTicketChange?.({
+     spaceId: input.spaceId,
+     boardId: board.id,
+diff --git a/packages/contracts/src/artifacts/board.ts b/packages/contracts/src/artifacts/board.ts
+index fb7fb3a..9b0af64 100644
+--- a/packages/contracts/src/artifacts/board.ts
++++ b/packages/contracts/src/artifacts/board.ts
+@@ -136,6 +136,7 @@ export const UpdateTicketInput = z.object({
+   id: Id,
+   title: z.string().trim().min(1).max(TICKET_TITLE_MAX_LENGTH).optional(),
+   description: z.string().max(TICKET_DESCRIPTION_MAX_LENGTH).nullable().optional(),
++  evidence: z.string().max(TICKET_DESCRIPTION_MAX_LENGTH).nullable().optional(),
+   priority: TicketPrioritySchema.nullable().optional(),
+   status: TicketStatusSchema.optional(),
+   assigneeBotId: Id.optional(),
+diff --git a/packages/db/prisma/migrations/20261128030000_ticket_evidence/migration.sql b/packages/db/prisma/migrations/20261128030000_ticket_evidence/migration.sql
+new file mode 100644
+index 0000000..4a22ec7
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261128030000_ticket_evidence/migration.sql
+@@ -0,0 +1,2 @@
++-- AlterTable
++ALTER TABLE "tickets" ADD COLUMN "evidence" TEXT;
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index 88f6207..c1c0cf2 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -2746,6 +2746,9 @@ model Ticket {
+   number          Int
+   title           String
+   description     String?
++  /// Evidence that the work was actually done. A ticket cannot reach `done` without it
++  /// when RAKAZO_EVIDENCE_MODE=enforce.
++  evidence        String?
+   status          String    @default("todo")
+   priority        String?
+   assigneeBotId   String?

@@ -420,3 +420,44 @@ describe("ticket mutations", () => {
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
+
+describe("evidence contract", () => {
+  it("refuses done without evidence when enforced", async () => {
+    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
+    const s = mutationDeps();
+    await expect(
+      updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
+    ).resolves.toEqual({
+      error: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
+    });
+    expect(s.tx.ticket.update).not.toHaveBeenCalled();
+    expect(s.changes).not.toHaveBeenCalled();
+  });
+
+  it("accepts done when evidence is supplied", async () => {
+    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
+    const s = mutationDeps();
+    await expect(
+      updateTicket(s.deps, {
+        spaceId: "ws",
+        userId: "user-1",
+        id: "t1",
+        status: "done",
+        evidence: "https://example.com/test-result",
+      }),
+    ).resolves.toHaveProperty("ticket");
+    expect(s.tx.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "done", evidence: "https://example.com/test-result" }),
+      }),
+    );
+  });
+
+  it("keeps the original behaviour when evidence checking is off", async () => {
+    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "off");
+    const s = mutationDeps();
+    await expect(
+      updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
+    ).resolves.toHaveProperty("ticket");
+  });
+});

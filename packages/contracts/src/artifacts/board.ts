@@ -136,6 +136,7 @@ export const UpdateTicketInput = z.object({
   id: Id,
   title: z.string().trim().min(1).max(TICKET_TITLE_MAX_LENGTH).optional(),
   description: z.string().max(TICKET_DESCRIPTION_MAX_LENGTH).nullable().optional(),
+  evidence: z.string().max(TICKET_DESCRIPTION_MAX_LENGTH).nullable().optional(),
   priority: TicketPrioritySchema.nullable().optional(),
   status: TicketStatusSchema.optional(),
   assigneeBotId: Id.optional(),
