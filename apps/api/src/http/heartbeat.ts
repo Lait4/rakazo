@@ -10,6 +10,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { statfsSync } from "node:fs";
 import { getRolePolicy } from "@rakazo/core/node/role-policy";
+import { runAsSystem } from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { Hono } from "hono";
@@ -65,40 +66,47 @@ function diskFreePercent(): number | null {
 export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
   return {
     database: databaseProbe(prisma),
+    // A keyless public route has no tenant context; these reads must run as the system
+    // or the database's row-security extension refuses every query.
     lastCompletedRun: async () =>
-      (
-        await prisma.run.findFirst({
-          where: { status: "completed" },
-          orderBy: { completedAt: "desc" },
-          select: { completedAt: true },
-        })
-      )?.completedAt ?? null,
+      runAsSystem("heartbeat last completed run", async () =>
+        (
+          await prisma.run.findFirst({
+            where: { status: "completed" },
+            orderBy: { completedAt: "desc" },
+            select: { completedAt: true },
+          })
+        )?.completedAt ?? null,
+      ),
     lastModelUses: async () =>
-      (
-        await prisma.usageRecord.groupBy({
-          by: ["provider", "model"],
-          _max: { createdAt: true },
-        })
-      ).map((row) => ({
-        provider: row.provider,
-        model: row.model,
-        at: (row._max.createdAt ?? new Date(0)).toISOString(),
-      })),
-    runningRuns: async () => {
-      const count = await prisma.run.count({ where: { status: "running" } });
-      if (count === 0) return { count: 0, oldestAgeSec: null };
-      const oldest = await prisma.run.findFirst({
-        where: { status: "running" },
-        orderBy: { createdAt: "asc" },
-        select: { createdAt: true },
-      });
-      return {
-        count,
-        oldestAgeSec: oldest
-          ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
-          : null,
-      };
-    },
+      runAsSystem("heartbeat last model uses", async () =>
+        (
+          await prisma.usageRecord.groupBy({
+            by: ["provider", "model"],
+            _max: { createdAt: true },
+          })
+        ).map((row) => ({
+          provider: row.provider,
+          model: row.model,
+          at: (row._max.createdAt ?? new Date(0)).toISOString(),
+        })),
+      ),
+    runningRuns: async () =>
+      runAsSystem("heartbeat running runs", async () => {
+        const count = await prisma.run.count({ where: { status: "running" } });
+        if (count === 0) return { count: 0, oldestAgeSec: null };
+        const oldest = await prisma.run.findFirst({
+          where: { status: "running" },
+          orderBy: { createdAt: "asc" },
+          select: { createdAt: true },
+        });
+        return {
+          count,
+          oldestAgeSec: oldest
+            ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
+            : null,
+        };
+      }),
   };
 }
 

@@ -1,0 +1,126 @@
+diff --git a/apps/api/src/http/heartbeat.ts b/apps/api/src/http/heartbeat.ts
+index 371a217..545c7ed 100644
+--- a/apps/api/src/http/heartbeat.ts
++++ b/apps/api/src/http/heartbeat.ts
+@@ -10,6 +10,7 @@
+ import { createHmac, randomUUID } from "node:crypto";
+ import { statfsSync } from "node:fs";
+ import { getRolePolicy } from "@rakazo/core/node/role-policy";
++import { runAsSystem } from "@rakazo/db";
+ import type { PrismaClient } from "@rakazo/db";
+ import { bestEffort } from "@rakazo/logging";
+ import { Hono } from "hono";
+@@ -65,40 +66,47 @@ function diskFreePercent(): number | null {
+ export function heartbeatDeps(prisma: PrismaClient): HeartbeatDeps {
+   return {
+     database: databaseProbe(prisma),
++    // A keyless public route has no tenant context; these reads must run as the system
++    // or the database's row-security extension refuses every query.
+     lastCompletedRun: async () =>
+-      (
+-        await prisma.run.findFirst({
+-          where: { status: "completed" },
+-          orderBy: { completedAt: "desc" },
+-          select: { completedAt: true },
+-        })
+-      )?.completedAt ?? null,
++      runAsSystem("heartbeat last completed run", async () =>
++        (
++          await prisma.run.findFirst({
++            where: { status: "completed" },
++            orderBy: { completedAt: "desc" },
++            select: { completedAt: true },
++          })
++        )?.completedAt ?? null,
++      ),
+     lastModelUses: async () =>
+-      (
+-        await prisma.usageRecord.groupBy({
+-          by: ["provider", "model"],
+-          _max: { createdAt: true },
+-        })
+-      ).map((row) => ({
+-        provider: row.provider,
+-        model: row.model,
+-        at: (row._max.createdAt ?? new Date(0)).toISOString(),
+-      })),
+-    runningRuns: async () => {
+-      const count = await prisma.run.count({ where: { status: "running" } });
+-      if (count === 0) return { count: 0, oldestAgeSec: null };
+-      const oldest = await prisma.run.findFirst({
+-        where: { status: "running" },
+-        orderBy: { createdAt: "asc" },
+-        select: { createdAt: true },
+-      });
+-      return {
+-        count,
+-        oldestAgeSec: oldest
+-          ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
+-          : null,
+-      };
+-    },
++      runAsSystem("heartbeat last model uses", async () =>
++        (
++          await prisma.usageRecord.groupBy({
++            by: ["provider", "model"],
++            _max: { createdAt: true },
++          })
++        ).map((row) => ({
++          provider: row.provider,
++          model: row.model,
++          at: (row._max.createdAt ?? new Date(0)).toISOString(),
++        })),
++      ),
++    runningRuns: async () =>
++      runAsSystem("heartbeat running runs", async () => {
++        const count = await prisma.run.count({ where: { status: "running" } });
++        if (count === 0) return { count: 0, oldestAgeSec: null };
++        const oldest = await prisma.run.findFirst({
++          where: { status: "running" },
++          orderBy: { createdAt: "asc" },
++          select: { createdAt: true },
++        });
++        return {
++          count,
++          oldestAgeSec: oldest
++            ? Math.max(0, Math.floor((Date.now() - oldest.createdAt.getTime()) / 1000))
++            : null,
++        };
++      }),
+   };
+ }
+ 
+diff --git a/docs/our-changes/0022-heartbeat-tenant-fix.md b/docs/our-changes/0022-heartbeat-tenant-fix.md
+new file mode 100644
+index 0000000..df98a5c
+--- /dev/null
++++ b/docs/our-changes/0022-heartbeat-tenant-fix.md
+@@ -0,0 +1,28 @@
++# 0022 — إصلاح سياق قاعدة بيانات النبضة
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملف من ملفاتنا
++- **الحالة:** مُختبَر على النشر الحيّ
++
++## المشكلة
++
++بعد نشر 0003/0015 ظهر في سجل API: `Run.findFirst ran outside runAsTenant/runAsSystem` و`UsageRecord.groupBy ran outside...` عند كل نداء `/heartbeat`. المسار عام بلا مستأجر، وامتداد أمان الصفوف في Prisma يرفض أي استعلام بلا سياق. النبضة كانت تُجيب ٢٠٠ ببيانات ناقصة وتكتب أخطاء.
++
++## الإصلاح
++
++كل قراءات النبضة (`lastCompletedRun`, `lastModelUses`, `runningRuns`) صارت داخل `runAsSystem` — نفس الآلية التي تستخدمها بقية الأكواد لقراءات النظام.
++
++## الملفات
++
++- `apps/api/src/http/heartbeat.ts`
++- `docs/our-changes/0022-heartbeat-tenant-fix.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/api check` — ناجح
++- `heartbeat.test.ts` — **٢/٢**
++- بعد إعادة البناء: `/heartbeat` يعيد `db:true`, `roleMode:"audit"`, `roleBots:2`, وسجل API بلا أخطاء سياق.
++
++## كيف نتراجع
++
++`git revert <commit>`.
