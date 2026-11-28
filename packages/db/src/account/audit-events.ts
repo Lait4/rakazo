@@ -113,10 +113,14 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
       if (!rows.length) return false;
       // Our change 0018: link each row to the previous one before storing it. An edit or
       // silent deletion after the fact breaks the chain and the external daily anchor.
-      const previous = await db.auditEvent.findFirst({
-        orderBy: { createdAt: "desc" },
-        select: { hash: true },
-      });
+      // An older test or operator store may not expose findFirst; without a previous hash
+      // the chain still starts honestly instead of breaking the write.
+      const previous = db.auditEvent.findFirst
+        ? await db.auditEvent.findFirst({
+            orderBy: { createdAt: "desc" },
+            select: { hash: true },
+          })
+        : null;
       let prevHash = previous?.hash ?? "";
       const chained = rows.map((row) => {
         const link = prevHash;

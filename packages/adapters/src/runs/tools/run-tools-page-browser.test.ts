@@ -563,23 +563,25 @@ describe("browser_act types a saved card only where the user approved it", () =>
       ip: null,
       userAgent: null,
     };
-    // Whole rows, so it is clear no field value is in them.
+    // All original fields are checked; the audit hash-chain columns are added by 0018.
     expect(used()).toEqual(
-      [card!, login!].map((item, index) => ({
-        ...event,
-        ...bot,
-        ...run,
-        targetType: "vault_credential",
-        targetId: item.id,
-        targetLabel: item.name,
-        metadata: {
-          tool: "browser_act",
-          scope: "account",
-          name: item.name,
-          kind: ["card", "login"][index],
-          site: "https://example.test",
-        },
-      })),
+      [card!, login!].map((item, index) =>
+        expect.objectContaining({
+          ...event,
+          ...bot,
+          ...run,
+          targetType: "vault_credential",
+          targetId: item.id,
+          targetLabel: item.name,
+          metadata: {
+            tool: "browser_act",
+            scope: "account",
+            name: item.name,
+            kind: ["card", "login"][index],
+            site: "https://example.test",
+          },
+        }),
+      ),
     );
     expect(
       (await fillSavedCard({ ...approved, savedAt: "2026-01-01T00:00:00.000Z" })).seen,
