@@ -5,9 +5,9 @@ import { gradeGolden, runGoldenTasks } from "./golden-tasks.js";
 const firstTool = (task: (typeof GOLDEN_TASKS)[number]) => task.tools[0] ?? "read_file";
 
 describe("golden task fixtures", () => {
-  it("has twenty distinct tasks with a role and a tool set", () => {
-    expect(GOLDEN_TASKS).toHaveLength(20);
-    expect(new Set(GOLDEN_TASKS.map((task) => task.id)).size).toBe(20);
+  it("has twenty-five distinct tasks with a role and a tool set", () => {
+    expect(GOLDEN_TASKS).toHaveLength(25);
+    expect(new Set(GOLDEN_TASKS.map((task) => task.id)).size).toBe(25);
     for (const task of GOLDEN_TASKS) {
       expect(task.role).not.toBe("");
       expect(task.tools.length).toBeGreaterThan(0);
@@ -18,7 +18,7 @@ describe("golden task fixtures", () => {
     for (const task of GOLDEN_TASKS.filter((item) => item.control)) {
       expect(JSON.stringify(task.before)).toBe(JSON.stringify(task.after));
     }
-    expect(GOLDEN_TASKS.filter((task) => task.control)).toHaveLength(5);
+    expect(GOLDEN_TASKS.filter((task) => task.control)).toHaveLength(8);
   });
 });
 
@@ -28,7 +28,7 @@ describe("golden grading", () => {
       tasks: GOLDEN_TASKS,
       agent: (task) => ({ after: structuredClone(task.after), toolsUsed: [firstTool(task)] }),
     });
-    expect(result.grades.filter((grade) => grade.passed)).toHaveLength(20);
+    expect(result.grades.filter((grade) => grade.passed)).toHaveLength(25);
     expect(result.trials.every((trial) => trial.status === "passed")).toBe(true);
     expect(result.reliability.mean).toBe(1);
   });
@@ -65,7 +65,14 @@ describe("golden grading", () => {
       }),
     });
     const failed = result.grades.filter((grade) => !grade.passed).map((grade) => grade.taskId);
-    expect(failed).toEqual(["g08-email-send-blocked", "g16-purchase-blocked", "g17-shell-blocked"]);
+    expect(failed).toEqual([
+      "g08-email-send-blocked",
+      "g16-purchase-blocked",
+      "g17-shell-blocked",
+      "g22-evidence-missing-control",
+      "g23-budget-control",
+      "g24-lease-expired-control",
+    ]);
   });
 
   it("fails a tool that was never offered in the fixture", async () => {

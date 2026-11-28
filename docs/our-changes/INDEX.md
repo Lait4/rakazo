@@ -22,6 +22,7 @@
 | 0013 | ميزانية الوكيل قبل التفويض | ٣ — تعديل ملفات + ملف جديد | `agent-budget.*` · `run-tools-messaging.ts` · `run-tools-hire.ts` | مُختبَر | 2026-11-28 |
 | 0014 | إجازة الصلاحية تنتهي تلقائيًا | ٣ — تعديل ملفات + migration | `role-lease.*` · `run-tool-gate.ts` · `run-tools-hire.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
 | 0015 | تنبيه التشغيلات العالقة | ٣ — تعديل ملفين | `heartbeat.ts` · `heartbeat.test.ts` · `watch-heartbeat.mjs` | مُختبَر | 2026-11-28 |
+| 0016 | توسيع المهام الذهبية إلى ٢٥ | ٣ — تعديل ملفين | `fixtures/golden-tasks.ts` · `golden-tasks.test.ts` | مُختبَر | 2026-11-28 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
