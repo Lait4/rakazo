@@ -94,6 +94,8 @@ export const fleetTools: ConnectorTool[] = [
         description: { type: "string" },
         body: { type: "string" },
         content: { type: "string", description: "Optional full replacement SKILL.md." },
+        lesson: { type: "string", description: "Short lesson from checked work." },
+        evidence: { type: "string", description: "Required with lesson: link, file or test result." },
       },
     },
   },

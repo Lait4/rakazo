@@ -603,4 +603,28 @@ describe("skill tools", () => {
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
   });
+
+  it("writes a lesson only when evidence is supplied", async () => {
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Lesson skill",
+      description: "Checked work",
+      body: "Steps",
+    });
+    expect(
+      await skillUpdateFromTool(prisma as never, owner, {
+        name: "Lesson skill",
+        lesson: "verify before done",
+      }),
+    ).toEqual({ error: "A lesson needs evidence: a link, file, or test result." });
+
+    const updated = await skillUpdateFromTool(prisma as never, owner, {
+      name: "Lesson skill",
+      lesson: "verify before done",
+      evidence: "https://example.test/result",
+    });
+    expect(updated).toMatchObject({ ok: true });
+    const read = await skillReadFromTool(prisma as never, owner, { name: "Lesson skill" });
+    expect(String(read.content)).toContain("lesson: verify before done");
+    expect(String(read.content)).toContain("https://example.test/result");
+  });
 });

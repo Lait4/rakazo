@@ -25,6 +25,7 @@
 | 0016 | توسيع المهام الذهبية إلى ٢٥ | ٣ — تعديل ملفين | `fixtures/golden-tasks.ts` · `golden-tasks.test.ts` | مُختبَر | 2026-11-28 |
 | 0017 | ذاكرة تُبطل ولا تمحو | ٣ — تعديل ملفين | `builtin-conversation.tool-definition.ts` · `memory-tools.ts` | مُختبَر | 2026-11-28 |
 | 0018 | سجل بسلسلة تجزئة ومرساة | ٣ — تعديل ملفين + migration | `schema.prisma` · `audit-events.ts` | مُختبَر | 2026-11-28 |
+| 0019 | دفتر الدروس بلا ذاكرة ثانية | ٣ — تعديل ملفين + ملف جديد | `lesson-journal.*` · `skill-tools.ts` · `builtin-fleet.tool-definition.ts` | مُختبَر | 2026-11-28 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 

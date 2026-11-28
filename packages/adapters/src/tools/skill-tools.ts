@@ -18,6 +18,7 @@ import {
   spaceAvailability,
 } from "@rakazo/db";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
+import { appendLesson } from "./lesson-journal.js";
 
 export const SKILL_TOOL_NAMES = new Set([
   "skill_read",
@@ -304,6 +305,8 @@ export async function skillUpdateFromTool(
     description?: string;
     body?: string;
     content?: string;
+    lesson?: string;
+    evidence?: string;
   },
   events?: Pick<ThreadEvents, "publishSpaceChange">,
 ): Promise<Record<string, unknown>> {
@@ -341,6 +344,19 @@ export async function skillUpdateFromTool(
       description: nextDescription,
       body,
       frontmatter: prior.frontmatter,
+    });
+  }
+
+  // Our change 0019: a lesson is accepted only with evidence. It is a short line appended
+  // to the skill body, not a second memory store.
+  if (input.lesson !== undefined) {
+    if (!input.evidence?.trim())
+      return { error: "A lesson needs evidence: a link, file, or test result." };
+    const parsedLesson = parseSkillMd(nextContent);
+    if ("error" in parsedLesson) return { error: parsedLesson.error };
+    nextContent = buildSkillMd({
+      ...parsedLesson,
+      body: appendLesson(parsedLesson.body, String(input.lesson), String(input.evidence)),
     });
   }
 

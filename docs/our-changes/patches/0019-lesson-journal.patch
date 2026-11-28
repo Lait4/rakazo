@@ -1,0 +1,189 @@
+diff --git a/docs/our-changes/0019-lesson-journal.md b/docs/our-changes/0019-lesson-journal.md
+new file mode 100644
+index 0000000..11f5184
+--- /dev/null
++++ b/docs/our-changes/0019-lesson-journal.md
+@@ -0,0 +1,38 @@
++# 0019 — دفتر الدروس بلا ذاكرة ثانية
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفين + ملف جديد
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++`skill_update` يقبل `lesson` و`evidence`. الدرس لا يُكتب إلا مع دليل، ويُضاف كسطر قصير مؤرخ داخل الـSkill نفسه — لا ذاكرة ثانية ولا مسار موازٍ.
++
++## لماذا
++
++الدرس يجب أن يعيش حيث يُقرأ العمل. إلزام الدليل يمنع تحويل الدفتر إلى كلام غير متحقق.
++
++## الملفات
++
++- `packages/adapters/src/tools/lesson-journal.ts` (جديد)
++- `packages/adapters/src/tools/lesson-journal.test.ts` (جديد) — ٣ اختبارات
++- `packages/adapters/src/tools/skill-tools.ts` — بوابة الدليل والإضافة
++- `packages/adapters/src/tools/skill-tools.test.ts` — اختبار تكامل
++- `packages/adapters/src/tools/builtin-fleet.tool-definition.ts` — حقلان جديدان
++- `docs/our-changes/0019-lesson-journal.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/adapters check` — ناجح
++- `lesson-journal` + `skill-tools` — **٢١/٢١**
++- `builtin-tool-bridge.test.ts` — **٩/٩**
++
++**ما لم يُختبر:** لم يُربط الدرس تلقائيًا بنهاية مهمة متحقق منها؛ البوت يختار وقت كتابته.
++
++## كيف نتراجع
++
++`git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: `skill-tools.ts` و`builtin-fleet.tool-definition.ts`.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 0881647..0964e12 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -25,6 +25,7 @@
+ | 0016 | توسيع المهام الذهبية إلى ٢٥ | ٣ — تعديل ملفين | `fixtures/golden-tasks.ts` · `golden-tasks.test.ts` | مُختبَر | 2026-11-28 |
+ | 0017 | ذاكرة تُبطل ولا تمحو | ٣ — تعديل ملفين | `builtin-conversation.tool-definition.ts` · `memory-tools.ts` | مُختبَر | 2026-11-28 |
+ | 0018 | سجل بسلسلة تجزئة ومرساة | ٣ — تعديل ملفين + migration | `schema.prisma` · `audit-events.ts` | مُختبَر | 2026-11-28 |
++| 0019 | دفتر الدروس بلا ذاكرة ثانية | ٣ — تعديل ملفين + ملف جديد | `lesson-journal.*` · `skill-tools.ts` · `builtin-fleet.tool-definition.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+index 738e8c9..3377249 100644
+--- a/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
++++ b/packages/adapters/src/tools/builtin-fleet.tool-definition.ts
+@@ -94,6 +94,8 @@ export const fleetTools: ConnectorTool[] = [
+         description: { type: "string" },
+         body: { type: "string" },
+         content: { type: "string", description: "Optional full replacement SKILL.md." },
++        lesson: { type: "string", description: "Short lesson from checked work." },
++        evidence: { type: "string", description: "Required with lesson: link, file or test result." },
+       },
+     },
+   },
+diff --git a/packages/adapters/src/tools/lesson-journal.test.ts b/packages/adapters/src/tools/lesson-journal.test.ts
+new file mode 100644
+index 0000000..7a8c486
+--- /dev/null
++++ b/packages/adapters/src/tools/lesson-journal.test.ts
+@@ -0,0 +1,21 @@
++import { describe, expect, it } from "vitest";
++import { appendLesson } from "./lesson-journal.js";
++
++describe("lesson journal", () => {
++  it("appends one dated lesson with its evidence", () => {
++    expect(
++      appendLesson("Existing body", "Check the hash before marking done", "https://example.test/run", new Date("2026-11-28T00:00:00Z")),
++    ).toBe(
++      "Existing body\n- 2026-11-28 lesson: Check the hash before marking done (evidence: https://example.test/run)\n",
++    );
++  });
++
++  it("keeps whitespace and length bounded", () => {
++    const result = appendLesson("", `  a\n  b  `, "file", new Date("2026-11-28T00:00:00Z"));
++    expect(result).toContain("lesson: a b");
++  });
++
++  it("does not write an empty lesson", () => {
++    expect(appendLesson("body", "   ", "evidence")).toBe("body");
++  });
++});
+diff --git a/packages/adapters/src/tools/lesson-journal.ts b/packages/adapters/src/tools/lesson-journal.ts
+new file mode 100644
+index 0000000..8ed17a1
+--- /dev/null
++++ b/packages/adapters/src/tools/lesson-journal.ts
+@@ -0,0 +1,13 @@
++/** A short lesson is written into a skill only with evidence from a checked result. */
++export function appendLesson(
++  body: string,
++  lesson: string,
++  evidence: string,
++  at: Date = new Date(),
++): string {
++  const clean = lesson.replace(/\s+/g, " ").trim().slice(0, 400);
++  if (!clean) return body;
++  const proof = evidence.replace(/\s+/g, " ").trim().slice(0, 200);
++  const line = `- ${at.toISOString().slice(0, 10)} lesson: ${clean} (evidence: ${proof})`;
++  return body ? `${body.trimEnd()}\n${line}\n` : `${line}\n`;
++}
+diff --git a/packages/adapters/src/tools/skill-tools.test.ts b/packages/adapters/src/tools/skill-tools.test.ts
+index b9aab09..be14487 100644
+--- a/packages/adapters/src/tools/skill-tools.test.ts
++++ b/packages/adapters/src/tools/skill-tools.test.ts
+@@ -603,4 +603,28 @@ describe("skill tools", () => {
+       }),
+     ).toEqual({ error: "Skill name must be at most 80 characters." });
+   });
++
++  it("writes a lesson only when evidence is supplied", async () => {
++    await skillCreateFromTool(prisma as never, owner, {
++      name: "Lesson skill",
++      description: "Checked work",
++      body: "Steps",
++    });
++    expect(
++      await skillUpdateFromTool(prisma as never, owner, {
++        name: "Lesson skill",
++        lesson: "verify before done",
++      }),
++    ).toEqual({ error: "A lesson needs evidence: a link, file, or test result." });
++
++    const updated = await skillUpdateFromTool(prisma as never, owner, {
++      name: "Lesson skill",
++      lesson: "verify before done",
++      evidence: "https://example.test/result",
++    });
++    expect(updated).toMatchObject({ ok: true });
++    const read = await skillReadFromTool(prisma as never, owner, { name: "Lesson skill" });
++    expect(String(read.content)).toContain("lesson: verify before done");
++    expect(String(read.content)).toContain("https://example.test/result");
++  });
+ });
+diff --git a/packages/adapters/src/tools/skill-tools.ts b/packages/adapters/src/tools/skill-tools.ts
+index dc63345..1187582 100644
+--- a/packages/adapters/src/tools/skill-tools.ts
++++ b/packages/adapters/src/tools/skill-tools.ts
+@@ -18,6 +18,7 @@ import {
+   spaceAvailability,
+ } from "@rakazo/db";
+ import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
++import { appendLesson } from "./lesson-journal.js";
+ 
+ export const SKILL_TOOL_NAMES = new Set([
+   "skill_read",
+@@ -304,6 +305,8 @@ export async function skillUpdateFromTool(
+     description?: string;
+     body?: string;
+     content?: string;
++    lesson?: string;
++    evidence?: string;
+   },
+   events?: Pick<ThreadEvents, "publishSpaceChange">,
+ ): Promise<Record<string, unknown>> {
+@@ -344,6 +347,19 @@ export async function skillUpdateFromTool(
+     });
+   }
+ 
++  // Our change 0019: a lesson is accepted only with evidence. It is a short line appended
++  // to the skill body, not a second memory store.
++  if (input.lesson !== undefined) {
++    if (!input.evidence?.trim())
++      return { error: "A lesson needs evidence: a link, file, or test result." };
++    const parsedLesson = parseSkillMd(nextContent);
++    if ("error" in parsedLesson) return { error: parsedLesson.error };
++    nextContent = buildSkillMd({
++      ...parsedLesson,
++      body: appendLesson(parsedLesson.body, String(input.lesson), String(input.evidence)),
++    });
++  }
++
+   const invalid = rejectInvalidSkillFields(nextName, nextDescription);
+   if (invalid) return { error: invalid };
+   const oversized = rejectOversizedContent(nextContent);
