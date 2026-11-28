@@ -21,6 +21,7 @@ import {
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
+import { checkAgentBudget } from "../agent-budget.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   canPostLongTaskHeadsUp,
@@ -262,6 +263,12 @@ export const messagingTools: ToolHandlers = {
   },
   async run_subagent(ctx, call) {
     const { args } = call;
+    // Our change (0013): check spend before delegating, never after it started.
+    const budget = await checkAgentBudget(ctx.deps.prisma, {
+      runId: ctx.run.id,
+      botId: ctx.bot.id,
+    });
+    if (budget.error) return call.finish(budget);
     return call.finish(
       await startBackgroundHelper(ctx, {
         name:

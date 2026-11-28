@@ -1,0 +1,237 @@
+diff --git a/docs/our-changes/0013-agent-budget.md b/docs/our-changes/0013-agent-budget.md
+new file mode 100644
+index 0000000..ed2de21
+--- /dev/null
++++ b/docs/our-changes/0013-agent-budget.md
+@@ -0,0 +1,39 @@
++# 0013 — ميزانية الوكيل قبل التفويض
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتنا + ملف جديد
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- وحدة `agent-budget.ts` تقرأ سقفًا يوميًا للتشغيل (`RAKAZO_AGENT_RUN_USD`) وللبوت (`RAKAZO_AGENT_BOT_USD`) من `UsageRecord`.
++- الفحص يتم **قبل** `run_subagent` و`approve_hire`، لا بعد بدء التفويض.
++- بلا سقف: صفر استعلامات وسلوك أصلي كما كان. عند تجاوز السقف: رفض برقم المصروف والسقف.
++
++## لماذا
++
++السقف الذي يُفحص بعد الإنفاق لا يمنع شيئًا. `UsageRecord` موجود أصلًا ويحمل `botId` و`runId` و`costUsd`؛ الناقص كان السقف ونقطة الفحص قبل التفويض.
++
++## الملفات
++
++- `packages/adapters/src/runs/agent-budget.ts` (جديد)
++- `packages/adapters/src/runs/agent-budget.test.ts` (جديد) — ٤ اختبارات
++- `packages/adapters/src/runs/tools/run-tools-messaging.ts` — فحص قبل `run_subagent`
++- `packages/adapters/src/runs/tools/run-tools-hire.ts` — فحص قبل `approve_hire`
++- `docs/our-changes/0013-agent-budget.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/adapters check` — ناجح
++- `agent-budget.test.ts` + `run-tools-hire.test.ts` + `run-tools-messaging.test.ts` — **٣٥/٣٥**
++- `index` + `run-tool-selection` + `executor` — **٢٠٣/٢٠٣**
++
++**ما لم يُختبر:** لم يُثبَّت السقف قبل **كل** نداء موديل داخل دورة النموذج نفسها — أُضيف عند نقطتي التفويض وإنشاء العامل فقط. ولم تُشغّل بسقف فعلي على نظام حيّ.
++
++## كيف نتراجع
++
++حذف المتغيرين يعيد السلوك فورًا، أو `git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++منخفض: تعديل على ملفين من ملفات الأدوات + ملف جديد مستقل.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index fe1cac9..7966507 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -19,6 +19,7 @@
+ | 0010 | الرئيس وحده يعيّن | ٣ — تعديل ملفات + migration | `run-tools-hire.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0011 | منع الرئيس من منح نفسه صلاحية | ٣ — تعديل ملفاتنا | `run-tools-hire.ts` · `run-tools-hire.test.ts` | مُختبَر | 2026-11-28 |
+ | 0012 | عقد الدليل | ٣ — تعديل ملفات + migration | `ticket-tools.ts` · `board.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
++| 0013 | ميزانية الوكيل قبل التفويض | ٣ — تعديل ملفات + ملف جديد | `agent-budget.*` · `run-tools-messaging.ts` · `run-tools-hire.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/agent-budget.test.ts b/packages/adapters/src/runs/agent-budget.test.ts
+new file mode 100644
+index 0000000..e170dc5
+--- /dev/null
++++ b/packages/adapters/src/runs/agent-budget.test.ts
+@@ -0,0 +1,46 @@
++import { describe, expect, it, vi } from "vitest";
++import { budgetVerdict, checkAgentBudget, readAgentBudgetCaps } from "./agent-budget.js";
++
++describe("agent budget", () => {
++  it("treats an unset or invalid cap as no ceiling", () => {
++    expect(readAgentBudgetCaps({})).toEqual({ runUsd: Infinity, botUsd: Infinity });
++    expect(readAgentBudgetCaps({ RAKAZO_AGENT_RUN_USD: "abc" }).runUsd).toBe(Infinity);
++    expect(readAgentBudgetCaps({ RAKAZO_AGENT_BOT_USD: "1.5" }).botUsd).toBe(1.5);
++  });
++
++  it("refuses spend above a ceiling", () => {
++    expect(
++      budgetVerdict(
++        { runUsd: 1, botUsd: 2 },
++        { runUsd: 1.0001, botUsd: 0.5 },
++      ),
++    ).toHaveProperty("error");
++    expect(budgetVerdict({ runUsd: 1, botUsd: 2 }, { runUsd: 1, botUsd: 0.5 })).toEqual({});
++  });
++
++  it("does not query usage when no ceiling is set", async () => {
++    vi.stubEnv("RAKAZO_AGENT_RUN_USD", "");
++    vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
++    const aggregate = vi.fn();
++    await expect(checkAgentBudget({ usageRecord: { aggregate } } as never, {})).resolves.toEqual({});
++    expect(aggregate).not.toHaveBeenCalled();
++  });
++
++  it("reads today's spend before allowing delegation", async () => {
++    vi.stubEnv("RAKAZO_AGENT_RUN_USD", "1");
++    vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
++    const aggregate = vi.fn(async () => ({ _sum: { costUsd: 2 } }));
++    const verdict = await checkAgentBudget(
++      { usageRecord: { aggregate } } as never,
++      { runId: "run-1", botId: "bot-1", now: new Date("2026-01-02T00:00:00Z") },
++    );
++    expect(verdict).toHaveProperty("error");
++    expect(aggregate).toHaveBeenCalledWith({
++      where: {
++        runId: "run-1",
++        createdAt: { gte: new Date("2026-01-01T00:00:00Z") },
++      },
++      _sum: { costUsd: true },
++    });
++  });
++});
+diff --git a/packages/adapters/src/runs/agent-budget.ts b/packages/adapters/src/runs/agent-budget.ts
+new file mode 100644
+index 0000000..75f4063
+--- /dev/null
++++ b/packages/adapters/src/runs/agent-budget.ts
+@@ -0,0 +1,62 @@
++import type { PrismaClient } from "@rakazo/db";
++
++/** Daily spend ceilings for an agent run and for a bot. Unset means no ceiling. */
++export interface AgentBudgetCaps {
++  runUsd: number;
++  botUsd: number;
++}
++
++function capFromEnv(value: string | undefined): number {
++  if (value === undefined || value.trim() === "") return Infinity;
++  const parsed = Number(value);
++  return Number.isFinite(parsed) && parsed >= 0 ? parsed : Infinity;
++}
++
++export function readAgentBudgetCaps(env: NodeJS.ProcessEnv = process.env): AgentBudgetCaps {
++  return {
++    runUsd: capFromEnv(env.RAKAZO_AGENT_RUN_USD),
++    botUsd: capFromEnv(env.RAKAZO_AGENT_BOT_USD),
++  };
++}
++
++export function budgetVerdict(
++  caps: AgentBudgetCaps,
++  spend: { runUsd: number; botUsd: number },
++): { error?: string } {
++  if (spend.runUsd > caps.runUsd || spend.botUsd > caps.botUsd)
++    return {
++      error: `Agent budget exceeded. Run $${spend.runUsd.toFixed(4)} of $${caps.runUsd}; bot $${spend.botUsd.toFixed(4)} of $${caps.botUsd}.`,
++    };
++  return {};
++}
++
++/**
++ * Read today's recorded spend before a delegation or a model call. No caps means no query,
++ * so the original behaviour is untouched until an operator sets a ceiling.
++ */
++export async function checkAgentBudget(
++  prisma: Pick<PrismaClient, "usageRecord">,
++  input: { runId?: string; botId?: string; now?: Date },
++): Promise<{ error?: string }> {
++  const caps = readAgentBudgetCaps();
++  if (!Number.isFinite(caps.runUsd) && !Number.isFinite(caps.botUsd)) return {};
++  const since = input.now ?? new Date();
++  const dayAgo = new Date(since.getTime() - 24 * 60 * 60 * 1000);
++  let runUsd = 0;
++  let botUsd = 0;
++  if (Number.isFinite(caps.runUsd) && input.runId) {
++    const row = await prisma.usageRecord.aggregate({
++      where: { runId: input.runId, createdAt: { gte: dayAgo } },
++      _sum: { costUsd: true },
++    });
++    runUsd = row._sum.costUsd ?? 0;
++  }
++  if (Number.isFinite(caps.botUsd) && input.botId) {
++    const row = await prisma.usageRecord.aggregate({
++      where: { botId: input.botId, createdAt: { gte: dayAgo } },
++      _sum: { costUsd: true },
++    });
++    botUsd = row._sum.costUsd ?? 0;
++  }
++  return budgetVerdict(caps, { runUsd, botUsd });
++}
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.test.ts b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+index 7c82ac4..b710ed5 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.test.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+@@ -40,6 +40,8 @@ beforeEach(() => {
+   vi.mocked(recordAuditEvent).mockClear();
+   vi.mocked(spawnBot).mockReset();
+   vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
++  vi.stubEnv("RAKAZO_AGENT_RUN_USD", "");
++  vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
+ });
+ 
+ describe("request_hire", () => {
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.ts b/packages/adapters/src/runs/tools/run-tools-hire.ts
+index 0167191..c22ae31 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.ts
+@@ -1,6 +1,7 @@
+ import { recordAuditEvent } from "@rakazo/db";
+ import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+ import { spawnBot } from "../../bots/child-bots.js";
++import { checkAgentBudget } from "../agent-budget.js";
+ import type { RunContext } from "../assembly/run-context.js";
+ import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+ 
+@@ -75,6 +76,9 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
+   if (request.requestedByBotId === bot.id || /chief|رئيس/i.test(request.roleName))
+     return call.finish({ error: "The chief cannot appoint itself or another chief." });
+ 
++  const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
++  if (budget.error) return call.finish(budget);
++
+   const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
+   const spawned = await spawnBot(deps, {
+     spawnedBy: {
+diff --git a/packages/adapters/src/runs/tools/run-tools-messaging.ts b/packages/adapters/src/runs/tools/run-tools-messaging.ts
+index cf982c3..582efc4 100644
+--- a/packages/adapters/src/runs/tools/run-tools-messaging.ts
++++ b/packages/adapters/src/runs/tools/run-tools-messaging.ts
+@@ -21,6 +21,7 @@ import {
+ } from "../../computers/screens/computer-support.js";
+ import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+ import { startBackgroundHelper } from "../../tasks/background-helpers.js";
++import { checkAgentBudget } from "../agent-budget.js";
+ import type { RunContext } from "../assembly/run-context.js";
+ import {
+   canPostLongTaskHeadsUp,
+@@ -262,6 +263,12 @@ export const messagingTools: ToolHandlers = {
+   },
+   async run_subagent(ctx, call) {
+     const { args } = call;
++    // Our change (0013): check spend before delegating, never after it started.
++    const budget = await checkAgentBudget(ctx.deps.prisma, {
++      runId: ctx.run.id,
++      botId: ctx.bot.id,
++    });
++    if (budget.error) return call.finish(budget);
+     return call.finish(
+       await startBackgroundHelper(ctx, {
+         name:

@@ -19,6 +19,7 @@
 | 0010 | الرئيس وحده يعيّن | ٣ — تعديل ملفات + migration | `run-tools-hire.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
 | 0011 | منع الرئيس من منح نفسه صلاحية | ٣ — تعديل ملفاتنا | `run-tools-hire.ts` · `run-tools-hire.test.ts` | مُختبَر | 2026-11-28 |
 | 0012 | عقد الدليل | ٣ — تعديل ملفات + migration | `ticket-tools.ts` · `board.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+| 0013 | ميزانية الوكيل قبل التفويض | ٣ — تعديل ملفات + ملف جديد | `agent-budget.*` · `run-tools-messaging.ts` · `run-tools-hire.ts` | مُختبَر | 2026-11-28 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 

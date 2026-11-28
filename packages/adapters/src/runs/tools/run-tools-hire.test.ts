@@ -40,6 +40,8 @@ beforeEach(() => {
   vi.mocked(recordAuditEvent).mockClear();
   vi.mocked(spawnBot).mockReset();
   vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
+  vi.stubEnv("RAKAZO_AGENT_RUN_USD", "");
+  vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
 });
 
 describe("request_hire", () => {

@@ -1,6 +1,7 @@
 import { recordAuditEvent } from "@rakazo/db";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
 import { spawnBot } from "../../bots/child-bots.js";
+import { checkAgentBudget } from "../agent-budget.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
@@ -74,6 +75,9 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   // The chief may appoint others, never itself and never another chief.
   if (request.requestedByBotId === bot.id || /chief|رئيس/i.test(request.roleName))
     return call.finish({ error: "The chief cannot appoint itself or another chief." });
+
+  const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
+  if (budget.error) return call.finish(budget);
 
   const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
   const spawned = await spawnBot(deps, {
