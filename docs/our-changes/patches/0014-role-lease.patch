@@ -1,0 +1,302 @@
+diff --git a/docs/our-changes/0014-role-lease.md b/docs/our-changes/0014-role-lease.md
+new file mode 100644
+index 0000000..39a67e6
+--- /dev/null
++++ b/docs/our-changes/0014-role-lease.md
+@@ -0,0 +1,42 @@
++# 0014 — إجازة الصلاحية تنتهي تلقائيًا
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتهم + ملفات جديدة + migration
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++- جدول `role_leases`: البوت، الدور، التذكرة، من منح الإجازة، وموعد الانتهاء.
++- `approve_hire` يمنح العامل إجازة محدودة (`RAKAZO_LEASE_HOURS`، افتراضي ٢٤ ساعة) باسم الرئيس.
++- بوابة الأدوات ترفض أي نداء بعد انتهاء الإجازة، مع `RAKAZO_LEASE_MODE=enforce`. الافتراضي `off`.
++- لا يوجد تمديد ذاتي: العامل لا يقدر على إنشاء أو تحديث إجازته.
++
++## لماذا
++
++الصلاحية المفتوحة تصبح سلطة دائمة. الإجازة المرتبطة بالدور والوقت تُبطل تلقائيًا، وتجعل المنح نفسه حدثًا مكتوبًا باسم صاحبه.
++
++## الملفات
++
++- `packages/db/prisma/schema.prisma` — نموذج `RoleLease`
++- `packages/db/prisma/migrations/20261128040000_role_leases/migration.sql`
++- `packages/adapters/src/runs/role-lease.ts` (جديد)
++- `packages/adapters/src/runs/role-lease.test.ts` (جديد) — ٣ اختبارات
++- `packages/adapters/src/runs/tools/run-tool-gate.ts` — فحص الإجازة قبل الموافقة
++- `packages/adapters/src/runs/tools/run-tools-hire.ts` — منح الإجازة عند التعيين
++- `docs/our-changes/0014-role-lease.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `prisma validate` · `db:generate` · `check` لـdb وadapters — ناجحة
++- `role-lease.test.ts` + `run-tools-hire.test.ts` + `run-tool-gate.test.ts` — **٢٢/٢٢**
++- `index` + `selection` + `executor` + بوابة التوظيف — **٢٠٥/٢٠٥**
++
++**ما لم يُختبر:** لم تُطبَّق الـmigration على قاعدة حية، ولم تُختبر إعادة منح إجازة بعد انتهائها بواجهة مستخدم.
++
++## كيف نتراجع
++
++`RAKAZO_LEASE_MODE=off` يعيد السلوك فورًا، أو `git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++متوسط: `run-tool-gate.ts` نقطة التعارض الأهم، مع `schema.prisma`.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 7966507..585021b 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -20,6 +20,7 @@
+ | 0011 | منع الرئيس من منح نفسه صلاحية | ٣ — تعديل ملفاتنا | `run-tools-hire.ts` · `run-tools-hire.test.ts` | مُختبَر | 2026-11-28 |
+ | 0012 | عقد الدليل | ٣ — تعديل ملفات + migration | `ticket-tools.ts` · `board.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0013 | ميزانية الوكيل قبل التفويض | ٣ — تعديل ملفات + ملف جديد | `agent-budget.*` · `run-tools-messaging.ts` · `run-tools-hire.ts` | مُختبَر | 2026-11-28 |
++| 0014 | إجازة الصلاحية تنتهي تلقائيًا | ٣ — تعديل ملفات + migration | `role-lease.*` · `run-tool-gate.ts` · `run-tools-hire.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/role-lease.test.ts b/packages/adapters/src/runs/role-lease.test.ts
+new file mode 100644
+index 0000000..71ce9bc
+--- /dev/null
++++ b/packages/adapters/src/runs/role-lease.test.ts
+@@ -0,0 +1,42 @@
++import { describe, expect, it, vi } from "vitest";
++import { checkRoleLease, leaseEnforced, leaseHours } from "./role-lease.js";
++
++describe("role lease", () => {
++  it("is inert unless enforced", async () => {
++    vi.stubEnv("RAKAZO_LEASE_MODE", "off");
++    const findFirst = vi.fn();
++    expect(leaseEnforced()).toBe(false);
++    await expect(
++      checkRoleLease({ roleLease: { findFirst } } as never, { botId: "b", role: "researcher" }),
++    ).resolves.toEqual({});
++    expect(findFirst).not.toHaveBeenCalled();
++  });
++
++  it("refuses when no unexpired lease exists", async () => {
++    vi.stubEnv("RAKAZO_LEASE_MODE", "enforce");
++    const findFirst = vi.fn(async () => null);
++    const verdict = await checkRoleLease(
++      { roleLease: { findFirst } } as never,
++      { botId: "b", role: "researcher", now: new Date("2026-01-01T00:00:00Z") },
++    );
++    expect(verdict).toHaveProperty("error");
++    expect(findFirst).toHaveBeenCalledWith({
++      where: {
++        botId: "b",
++        role: "researcher",
++        expiresAt: { gt: new Date("2026-01-01T00:00:00Z") },
++      },
++      orderBy: { expiresAt: "desc" },
++    });
++  });
++
++  it("allows a live lease and reads a bounded duration", async () => {
++    vi.stubEnv("RAKAZO_LEASE_MODE", "enforce");
++    vi.stubEnv("RAKAZO_LEASE_HOURS", "8");
++    expect(leaseHours()).toBe(8);
++    const findFirst = vi.fn(async () => ({ id: "lease-1" }));
++    await expect(
++      checkRoleLease({ roleLease: { findFirst } } as never, { botId: "b", role: "researcher" }),
++    ).resolves.toEqual({});
++  });
++});
+diff --git a/packages/adapters/src/runs/role-lease.ts b/packages/adapters/src/runs/role-lease.ts
+new file mode 100644
+index 0000000..7c4c537
+--- /dev/null
++++ b/packages/adapters/src/runs/role-lease.ts
+@@ -0,0 +1,32 @@
++import type { PrismaClient } from "@rakazo/db";
++
++/** Leases are opt-in, like the role ceiling. Off means no query and no change. */
++export function leaseEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
++  return env.RAKAZO_LEASE_MODE === "enforce";
++}
++
++export function leaseHours(env: NodeJS.ProcessEnv = process.env): number {
++  const parsed = Number(env.RAKAZO_LEASE_HOURS ?? "24");
++  return Number.isFinite(parsed) && parsed > 0 ? parsed : 24;
++}
++
++/** An expired or missing lease is refusal; silence is never authority. */
++export async function checkRoleLease(
++  prisma: Pick<PrismaClient, "roleLease">,
++  input: { botId: string; role: string; now?: Date },
++): Promise<{ error?: string }> {
++  if (!leaseEnforced()) return {};
++  const lease = await prisma.roleLease.findFirst({
++    where: {
++      botId: input.botId,
++      role: input.role,
++      expiresAt: { gt: input.now ?? new Date() },
++    },
++    orderBy: { expiresAt: "desc" },
++  });
++  if (!lease)
++    return {
++      error: `The ${input.role} permission has expired or was never granted. Ask the chief for a new lease.`,
++    };
++  return {};
++}
+diff --git a/packages/adapters/src/runs/tools/run-tool-gate.ts b/packages/adapters/src/runs/tools/run-tool-gate.ts
+index 1b59946..ecd16e1 100644
+--- a/packages/adapters/src/runs/tools/run-tool-gate.ts
++++ b/packages/adapters/src/runs/tools/run-tool-gate.ts
+@@ -73,6 +73,7 @@ import {
+   uncertainEffectError,
+ } from "../lifecycle/run-effects.js";
+ import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
++import { checkRoleLease, leaseEnforced } from "../role-lease.js";
+ import { notifyRun } from "../lifecycle/run-notifications.js";
+ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
+ import { refusal } from "../turn/tool-refusal.js";
+@@ -183,6 +184,18 @@ export async function gateToolCall(
+     }
+   }
+ 
++  // Our change (0014): a role ceiling says what may run; a lease says whether it still may
++  // run now. Both are checked before the approval engine. Expired means refused.
++  const leasedRole = rolePolicy.bots[ctx.bot.id];
++  if (leaseEnforced() && leasedRole) {
++    const lease = await checkRoleLease(ctx.deps.prisma, {
++      botId: ctx.bot.id,
++      role: leasedRole,
++    });
++    if (lease.error)
++      return { result: refusal("lease_expired", lease.error) };
++  }
++
+   // Search and load return a list or a schema. They never call the connector.
+   const catalogControlRead =
+     !connectorCall.route?.connectionId &&
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.test.ts b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+index b710ed5..bc124ee 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.test.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+@@ -84,11 +84,13 @@ describe("request_hire", () => {
+ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
+   const updateBot = vi.fn(async () => undefined);
+   const updateRequest = vi.fn(async () => undefined);
++  const createLease = vi.fn(async () => undefined);
+   const ctx = {
+     deps: {
+       prisma: {
+         bot: { update: updateBot },
+         hireRequest: { findFirst: async () => request, update: updateRequest },
++        roleLease: { create: createLease },
+       },
+     },
+     run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+@@ -107,7 +109,7 @@ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
+         persistEffectResult: async () => true,
+       } as never,
+     );
+-  return { call, updateBot, updateRequest };
++  return { call, updateBot, updateRequest, createLease };
+ }
+ 
+ const pending = {
+@@ -138,7 +140,7 @@ describe("approve_hire", () => {
+ 
+   it("appoints from a pending request and binds the worker to its team", async () => {
+     vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-1", name: "Researcher" } as never);
+-    const { call, updateBot, updateRequest } = fakeChiefCtx(true, pending);
++    const { call, updateBot, updateRequest, createLease } = fakeChiefCtx(true, pending);
+     await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+       botId: "worker-1",
+       name: "Researcher",
+@@ -155,6 +157,11 @@ describe("approve_hire", () => {
+     expect(recordAuditEvent).toHaveBeenCalledWith(
+       expect.objectContaining({ action: "hire.approved" }),
+     );
++    expect(createLease).toHaveBeenCalledWith(
++      expect.objectContaining({
++        data: expect.objectContaining({ botId: "worker-1", grantedByBotId: "chief-1" }),
++      }),
++    );
+   });
+ 
+   it("refuses a request made by the chief itself", async () => {
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.ts b/packages/adapters/src/runs/tools/run-tools-hire.ts
+index c22ae31..ce44126 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.ts
+@@ -2,6 +2,7 @@ import { recordAuditEvent } from "@rakazo/db";
+ import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+ import { spawnBot } from "../../bots/child-bots.js";
+ import { checkAgentBudget } from "../agent-budget.js";
++import { leaseHours } from "../role-lease.js";
+ import type { RunContext } from "../assembly/run-context.js";
+ import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+ 
+@@ -106,6 +107,16 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
+     where: { id: request.id },
+     data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
+   });
++  // The chief grants a time-boxed lease. The worker never grants or renews its own.
++  await deps.prisma.roleLease.create({
++    data: {
++      spaceId: run.spaceId,
++      botId: spawned.botId,
++      role: request.roleName,
++      grantedByBotId: bot.id,
++      expiresAt: new Date(Date.now() + leaseHours() * 60 * 60 * 1000),
++    },
++  });
+   await recordAuditEvent({
+     action: "hire.approved",
+     actor: { type: "bot", id: bot.id, label: bot.name },
+diff --git a/packages/db/prisma/migrations/20261128040000_role_leases/migration.sql b/packages/db/prisma/migrations/20261128040000_role_leases/migration.sql
+new file mode 100644
+index 0000000..2c94fbf
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261128040000_role_leases/migration.sql
+@@ -0,0 +1,16 @@
++-- CreateTable
++CREATE TABLE "role_leases" (
++    "id" TEXT NOT NULL,
++    "spaceId" TEXT NOT NULL,
++    "botId" TEXT NOT NULL,
++    "role" TEXT NOT NULL,
++    "ticketId" TEXT,
++    "grantedByBotId" TEXT NOT NULL,
++    "expiresAt" TIMESTAMP(3) NOT NULL,
++    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
++
++    CONSTRAINT "role_leases_pkey" PRIMARY KEY ("id")
++);
++
++-- CreateIndex
++CREATE INDEX "role_leases_botId_expiresAt_idx" ON "role_leases"("botId", "expiresAt");
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index c1c0cf2..f7d49d5 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -1119,6 +1119,21 @@ model Team {
+   @@map("teams")
+ }
+ 
++/// Time-boxed authority granted by the chief. It expires by clock, never by self-renewal.
++model RoleLease {
++  id              String    @id @default(cuid())
++  spaceId         String
++  botId           String
++  role            String
++  ticketId        String?
++  grantedByBotId  String
++  expiresAt       DateTime
++  createdAt       DateTime  @default(now())
++
++  @@index([botId, expiresAt])
++  @@map("role_leases")
++}
++
+ /// A team lead asks for a worker; the chief approves and appoints. Never self-appointed.
+ model HireRequest {
+   id                String    @id @default(cuid())

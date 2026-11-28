@@ -84,11 +84,13 @@ describe("request_hire", () => {
 function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
   const updateBot = vi.fn(async () => undefined);
   const updateRequest = vi.fn(async () => undefined);
+  const createLease = vi.fn(async () => undefined);
   const ctx = {
     deps: {
       prisma: {
         bot: { update: updateBot },
         hireRequest: { findFirst: async () => request, update: updateRequest },
+        roleLease: { create: createLease },
       },
     },
     run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
@@ -107,7 +109,7 @@ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
         persistEffectResult: async () => true,
       } as never,
     );
-  return { call, updateBot, updateRequest };
+  return { call, updateBot, updateRequest, createLease };
 }
 
 const pending = {
@@ -138,7 +140,7 @@ describe("approve_hire", () => {
 
   it("appoints from a pending request and binds the worker to its team", async () => {
     vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-1", name: "Researcher" } as never);
-    const { call, updateBot, updateRequest } = fakeChiefCtx(true, pending);
+    const { call, updateBot, updateRequest, createLease } = fakeChiefCtx(true, pending);
     await expect(call({ request_id: "hire-1" })).resolves.toEqual({
       botId: "worker-1",
       name: "Researcher",
@@ -154,6 +156,11 @@ describe("approve_hire", () => {
     });
     expect(recordAuditEvent).toHaveBeenCalledWith(
       expect.objectContaining({ action: "hire.approved" }),
+    );
+    expect(createLease).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ botId: "worker-1", grantedByBotId: "chief-1" }),
+      }),
     );
   });
 

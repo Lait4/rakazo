@@ -2,6 +2,7 @@ import { recordAuditEvent } from "@rakazo/db";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
 import { spawnBot } from "../../bots/child-bots.js";
 import { checkAgentBudget } from "../agent-budget.js";
+import { leaseHours } from "../role-lease.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
@@ -105,6 +106,16 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   await deps.prisma.hireRequest.update({
     where: { id: request.id },
     data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
+  });
+  // The chief grants a time-boxed lease. The worker never grants or renews its own.
+  await deps.prisma.roleLease.create({
+    data: {
+      spaceId: run.spaceId,
+      botId: spawned.botId,
+      role: request.roleName,
+      grantedByBotId: bot.id,
+      expiresAt: new Date(Date.now() + leaseHours() * 60 * 60 * 1000),
+    },
   });
   await recordAuditEvent({
     action: "hire.approved",

@@ -73,6 +73,7 @@ import {
   uncertainEffectError,
 } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
+import { checkRoleLease, leaseEnforced } from "../role-lease.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { refusal } from "../turn/tool-refusal.js";
@@ -181,6 +182,18 @@ export async function gateToolCall(
         };
       }
     }
+  }
+
+  // Our change (0014): a role ceiling says what may run; a lease says whether it still may
+  // run now. Both are checked before the approval engine. Expired means refused.
+  const leasedRole = rolePolicy.bots[ctx.bot.id];
+  if (leaseEnforced() && leasedRole) {
+    const lease = await checkRoleLease(ctx.deps.prisma, {
+      botId: ctx.bot.id,
+      role: leasedRole,
+    });
+    if (lease.error)
+      return { result: refusal("lease_expired", lease.error) };
   }
 
   // Search and load return a list or a schema. They never call the connector.

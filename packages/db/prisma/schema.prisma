@@ -1119,6 +1119,21 @@ model Team {
   @@map("teams")
 }
 
+/// Time-boxed authority granted by the chief. It expires by clock, never by self-renewal.
+model RoleLease {
+  id              String    @id @default(cuid())
+  spaceId         String
+  botId           String
+  role            String
+  ticketId        String?
+  grantedByBotId  String
+  expiresAt       DateTime
+  createdAt       DateTime  @default(now())
+
+  @@index([botId, expiresAt])
+  @@map("role_leases")
+}
+
 /// A team lead asks for a worker; the chief approves and appoints. Never self-appointed.
 model HireRequest {
   id                String    @id @default(cuid())
