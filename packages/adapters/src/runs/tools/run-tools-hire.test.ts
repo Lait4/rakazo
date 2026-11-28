@@ -155,6 +155,22 @@ describe("approve_hire", () => {
     );
   });
 
+  it("refuses a request made by the chief itself", async () => {
+    const { call } = fakeChiefCtx(true, { ...pending, requestedByBotId: "chief-1" });
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+      error: "The chief cannot appoint itself or another chief.",
+    });
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request to appoint another chief", async () => {
+    const { call } = fakeChiefCtx(true, { ...pending, roleName: "Chief" });
+    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+      error: "The chief cannot appoint itself or another chief.",
+    });
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
   it("does not mark a failed spawn as approved", async () => {
     vi.mocked(spawnBot).mockResolvedValue({ error: "no room" } as never);
     const { call, updateRequest } = fakeChiefCtx(true, pending);

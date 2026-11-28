@@ -1,0 +1,91 @@
+diff --git a/docs/our-changes/0011-no-self-grant.md b/docs/our-changes/0011-no-self-grant.md
+new file mode 100644
+index 0000000..609dc0c
+--- /dev/null
++++ b/docs/our-changes/0011-no-self-grant.md
+@@ -0,0 +1,32 @@
++# 0011 — منع الرئيس من منح نفسه صلاحية
++
++- **التاريخ:** 2026-11-28
++- **مستوى التدخّل:** ٣ — تعديل ملفاتنا
++- **الحالة:** مُختبَر
++
++## ماذا يتغيّر
++
++`approve_hire` يرفض أي طلب قدّمه الرئيس لنفسه، أو طلبًا يهدف إلى تعيين رئيس آخر. الرئيس يملك التعيين، لكن لا يملك أن يوسّع نفسه أو يكرّر نفسه.
++
++## لماذا
++
++القاعدة: «أقل صلاحية» و«الصمت رفض». السلطة التي تُمنح بقرار من صاحبها لا تبقى سقفًا. منع المنح الذاتي يغلق هذه الثغرة قبل إضافة الإجازات والميزانيات.
++
++## الملفات
++
++- `packages/adapters/src/runs/tools/run-tools-hire.ts`
++- `packages/adapters/src/runs/tools/run-tools-hire.test.ts` — اختباران جديدان
++- `docs/our-changes/0011-no-self-grant.md` (هذا الملف)
++
++## كيف اختبرناه
++
++- `pnpm --filter @rakazo/adapters check` — ناجح
++- `run-tools-hire.test.ts` — **١٠/١٠ ناجحة**
++
++## كيف نتراجع
++
++`git revert <commit>`.
++
++## أثر الدمج مع تحديثات المطوّرين
++
++منخفض: تعديل على ملفاتنا فقط.
+diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
+index 9a8220f..6eefc8a 100644
+--- a/docs/our-changes/INDEX.md
++++ b/docs/our-changes/INDEX.md
+@@ -17,6 +17,7 @@
+ | 0008 | هيكل الفريق في قاعدة البيانات | ٣ — تعديل ملف + migration | `schema.prisma` · `migrations/20261128000000_team_structure/` | مُختبَر | 2026-11-28 |
+ | 0009 | أداة طلب تعيين موظف | ٣ — تعديل ملفات + migration | `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
+ | 0010 | الرئيس وحده يعيّن | ٣ — تعديل ملفات + migration | `run-tools-hire.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `schema.prisma` | مُختبَر | 2026-11-28 |
++| 0011 | منع الرئيس من منح نفسه صلاحية | ٣ — تعديل ملفاتنا | `run-tools-hire.ts` · `run-tools-hire.test.ts` | مُختبَر | 2026-11-28 |
+ 
+ **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
+ 
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.test.ts b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+index 7797032..7c82ac4 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.test.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.test.ts
+@@ -155,6 +155,22 @@ describe("approve_hire", () => {
+     );
+   });
+ 
++  it("refuses a request made by the chief itself", async () => {
++    const { call } = fakeChiefCtx(true, { ...pending, requestedByBotId: "chief-1" });
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
++      error: "The chief cannot appoint itself or another chief.",
++    });
++    expect(spawnBot).not.toHaveBeenCalled();
++  });
++
++  it("refuses a request to appoint another chief", async () => {
++    const { call } = fakeChiefCtx(true, { ...pending, roleName: "Chief" });
++    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
++      error: "The chief cannot appoint itself or another chief.",
++    });
++    expect(spawnBot).not.toHaveBeenCalled();
++  });
++
+   it("does not mark a failed spawn as approved", async () => {
+     vi.mocked(spawnBot).mockResolvedValue({ error: "no room" } as never);
+     const { call, updateRequest } = fakeChiefCtx(true, pending);
+diff --git a/packages/adapters/src/runs/tools/run-tools-hire.ts b/packages/adapters/src/runs/tools/run-tools-hire.ts
+index dd62dc4..0167191 100644
+--- a/packages/adapters/src/runs/tools/run-tools-hire.ts
++++ b/packages/adapters/src/runs/tools/run-tools-hire.ts
+@@ -71,6 +71,9 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
+   });
+   if (!request)
+     return call.finish({ error: "No pending hire request with that id in this space." });
++  // The chief may appoint others, never itself and never another chief.
++  if (request.requestedByBotId === bot.id || /chief|رئيس/i.test(request.roleName))
++    return call.finish({ error: "The chief cannot appoint itself or another chief." });
+ 
+   const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
+   const spawned = await spawnBot(deps, {

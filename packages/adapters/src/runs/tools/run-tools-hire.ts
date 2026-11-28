@@ -71,6 +71,9 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   });
   if (!request)
     return call.finish({ error: "No pending hire request with that id in this space." });
+  // The chief may appoint others, never itself and never another chief.
+  if (request.requestedByBotId === bot.id || /chief|رئيس/i.test(request.roleName))
+    return call.finish({ error: "The chief cannot appoint itself or another chief." });
 
   const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
   const spawned = await spawnBot(deps, {
