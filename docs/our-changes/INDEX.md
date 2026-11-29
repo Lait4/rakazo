@@ -31,7 +31,8 @@
 | 0022 | إصلاح سياق قاعدة بيانات النبضة | ٣ — تعديل ملف | `heartbeat.ts` | مُختبَر | 2026-11-28 |
 | 0023 | سجل التسليم في الفورك | ١ — ملفات توثيق جديدة | `docs/our-changes/0023-fork-handover.md` · `session/**` | مُطبَّق | 2026-11-28 |
 | 0024 | الرئيس مالك النظام: حالة الشركة، الدستور، مدقق مستقل، صلاحية، قناة رؤساء الفرق | ٣ — تعديل ملفات + migration + إعداد + تعليمات بوت | `company-state.prompt.*` · `ticket-tools.*` · `run-tools-hire.ts` · `role-policy.ts` · `config/roles.yaml` · `config/chief-constitution.md` · `migrations/20270101000400_*` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
-| 0025 | الرئيس وحده يمنح الكمبيوترات والمعلومات والقدرات | ٣ — ملفات جديدة + تعديل ملفات + تعليمات بوت | `run-tools-computers.*` · `builtin-fleet.tool-definition.ts` · `company-state.prompt.*` · `config/chief-constitution.md` · `docs/our-changes/0025-*` | مُختبَرة محليًا | 2026-11-29 |
+| 0025 | الرئيس وحده يمنح الكمبيوترات والمعلومات والقدرات | ٣ — ملفات جديدة + تعديل ملفات + تعليمات بوت | `run-tools-computers.*` · `builtin-fleet.tool-definition.ts` · `company-state.prompt.*` · `config/chief-constitution.md` · `docs/our-changes/0025-*` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
+| 0026 | نماذج مجانية إضافية من أوب كود (Google) | ٢ — إعداد في قاعدة النظام + توثيق | `docs/our-changes/0026-free-models.md` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
