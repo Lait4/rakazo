@@ -19,8 +19,8 @@ index b5566f3..4b3697d 100644
 -bots: {}
 +# ربط البوتات الحقيقية: واحد رئيس وواحد رئيس فريق. بقية العمال تُضاف عند إنشائها.
 +bots:
-+  cmwwo2imvj4fufwj4lluqklv1: chief
-+  cmwwoibrtxgr2jof8niixsult: researcher
++  CHIEF_BOT_ID: chief
++  OLD_BOT_ID: researcher
 diff --git a/docs/our-changes/INDEX.md b/docs/our-changes/INDEX.md
 index 91b7cc7..0b5ffd1 100644
 --- a/docs/our-changes/INDEX.md

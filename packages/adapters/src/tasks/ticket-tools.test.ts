@@ -530,7 +530,7 @@ describe("evidence assessment (0026)", () => {
     expect(assessEvidence("Report: https://example.com/full-run with all details").verdict).toBe(
       "pass",
     );
-    expect(assessEvidence("Saved /home/ubuntu/report.md and checked it twice").verdict).toBe("pass");
+    expect(assessEvidence("Saved /local/path and checked it twice").verdict).toBe("pass");
     expect(assessEvidence("Ran pnpm test: all tests passed after the fix").verdict).toBe("pass");
   });
 

@@ -41,7 +41,7 @@ index 0000000..943bc8e
 +- `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script` — تطابق مخرجات Prisma مع الـmigration المكتوب يدويًا: اسم الجدول، الأعمدة، الفهارس، والمفاتيح الخارجية (`teams_spaceId_fkey`, `teams_userId_fkey`, `bots_teamId_fkey`)
 +- `pnpm checks` — **فشل ٩ من ٩٧** بسبب `SyntaxError: Invalid group` في `scripts/checks/ratchets/no-hedge-comments.mjs` تحت Node 22.23.5 بينما المشروع يطلب Node ^24.15. الملف فاشل قبل قراءة أي ملف من ملفاتنا، ولم نلمسه. أُبلِّغ عنه كفشل بيئي سابق لا كنجاح.
 +
-+**ما لم يُختبر:** لم تُطبَّق الـmigration على قاعدة بيانات حية، ولم يُشغَّل راكازو بالهيكل الجديد، لأن هذا تغيير على نظام شغّال يحتاج قرار يحيى.
++**ما لم يُختبر:** لم تُطبَّق الـmigration على قاعدة بيانات حية، ولم يُشغَّل راكازو بالهيكل الجديد، لأن هذا تغيير على نظام شغّال يحتاج قرار المالك.
 +
 +## كيف نتراجع
 +

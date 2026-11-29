@@ -6,7 +6,7 @@
 
 ## ماذا حصل
 
-- مزوّد `jerouter` الموجود في `~/.config/opencode/opencode.json` فيه ٤٠ نموذجًا، لكن مفتاحه يعيد `401 plan_expired` (انتهت الخطة 2026-11-27). لم يُستخدم.
+- مزوّد `external-provider` الموجود في `~/.config/opencode/opencode.json` فيه ٤٠ نموذجًا، لكن مفتاحه يعيد `401 plan_expired` (انتهت الخطة 2026-11-27). لم يُستخدم.
 - وُجد في قاعدة أوب كود المحلية (`~/.local/share/opencode/opencode.db`، جدول `credential`) مفتاح Google صالح. اختُبر عبر نقطة Google المتوافقة مع OpenAI:
   - `https://generativelanguage.googleapis.com/v1beta/openai`
   - `gemini-2.5-flash` → 200 في ٠٫٦ ثانية.

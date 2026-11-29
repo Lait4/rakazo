@@ -6,10 +6,10 @@
 
 ## ماذا يتغيّر
 
-خمس نقاط اتفق عليها يحيى، كلها على الرئيس نفسه، لا على واجهة ثانية:
+خمس نقاط اتفق عليها المالك، كلها على الرئيس نفسه، لا على واجهة ثانية:
 
 1. **حالة الشركة تُحقن في كل تشغيل للرئيس** (`<company_state>`): الفرق، عدد البوتات، التذاكر المفتوحة والمتأخرة، المصروف، طلبات التعيين وطلبات رؤساء الفرق، وآخر خمس تشغيلات فاشلة. تُقرأ من قاعدة البيانات في بداية التشغيل، لا من ذاكرة سابقة. تُحقن للرئيس فقط.
-2. **دستور الرئيس** (`config/chief-constitution.md`) يُثبَّت في تعليمات بوت الرئيس: دوره، حلقة العمل، ما يقرّره وحده، ما يعود ليحيى، ومعنى «تم».
+2. **دستور الرئيس** (`config/chief-constitution.md`) يُثبَّت في تعليمات بوت الرئيس: دوره، حلقة العمل، ما يقرّره وحده، ما يعود لالمالك، ومعنى «تم».
 3. **مدقق مستقل** (`review_work`): لا يستطيع بوت أن يضع تذكرة في `done` بلا أحدث حكم `pass` من بوت آخر على **نفس الدليل**. الحكم بالفشل يُعيد التذكرة إلى `doing` مع الأسباب. الدليل يُفحص قواعدًا ثابتة: رابط، ملف، نتيجة اختبار، أو commit.
 4. **صلاحية الرئيس**: `roles.yaml` يعطيه `allow: ["*"]` بلا سقف يمنعه، ويُعفى من بطاقة الموافقة على `set_child_instructions` و`set_child_bot_model`. محرك الموافقة وحده يبقى للمال والنشر والحذف والتوقيع. أُصلح فاحص السياسة ليقبل صيغة «كل شيء إلا» ("allow *" + deny).
 5. **قناة رئيس الفرقة → الرئيس**: `create_team` ينشئ فريقًا ورئيسه الدائم؛ `request_hire` لطلب عامل؛ `request_to_chief` لكل طلب آخر (صلاحية، أداة، بوت، تنظيم، معلومة من فريق آخر، ميزانية)؛ `list_chief_requests` و`resolve_chief_request` لقراءة الرئيس وردّه. الطلب يُحفظ في قاعدة البيانات ويُوقظ الرئيس برسالة.
@@ -53,7 +53,7 @@
 ## النشر والتثبيت
 
 ```bash
-# من /home/ubuntu/rakazo
+# من /local/path
 cp /tmp/opencode/rakazo-predeploy-0024.dump        # نسخة قبل الترحيل
 docker compose --env-file .env -f docker-compose.images.yml -f docker-compose.local.yml build api worker web migrate
 docker compose --env-file .env -f docker-compose.images.yml -f docker-compose.local.yml up -d api worker web migrate
@@ -70,7 +70,7 @@ docker exec -i rakazo-postgres-1 psql -U rakazo -d rakazo <<'SQL'
 UPDATE bots
 SET instructions = pg_read_file('/dev/stdin'),
     "updatedAt" = now()
-WHERE id = 'cmwwo2imvj4fufwj4lluqklv1';
+WHERE id = 'CHIEF_BOT_ID';
 SQL
 ```
 
