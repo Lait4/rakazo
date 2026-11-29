@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { TicketStatus } from "@rakazo/contracts";
 import {
   CommentTicketInput,
@@ -90,6 +91,154 @@ function truncateDescription(value: string | null | undefined) {
   return `${sliceWellFormed(value, LIST_DESCRIPTION_CHARS - 1)}…`;
 }
 
+/** The evidence floor a verifier can check without trusting the model that wrote it. */
+export const EVIDENCE_MIN_CHARS = 24;
+const EVIDENCE_ARTIFACT_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
+  { pattern: /https?:\/\/\S+/i, label: "a link" },
+  {
+    pattern: /(?:^|\s)(?:\/|\.{1,2}\/)[\w./-]+\.\w{1,8}\b/,
+    label: "a file path",
+  },
+  {
+    pattern: /\b[\w-]+\.(?:png|jpe?g|gif|webp|pdf|md|txt|csv|json|log|zip|mp4|mp3|docx?|xlsx?)\b/i,
+    label: "a file name",
+  },
+  {
+    pattern:
+      /\b(?:exit(?:\s+code)?\s*[:=]?\s*0|tests?\s+passed|all\s+tests\s+pass|pytest|vitest|jest|go\s+test|cargo\s+test|npm\s+test|pnpm\s+test)\b/i,
+    label: "a test result",
+  },
+  {
+    pattern: /\b(?:commit|sha)\s*[:=]?\s*[0-9a-f]{7,40}\b/i,
+    label: "a commit",
+  },
+];
+
+export function evidenceHash(evidence: string): string {
+  return createHash("sha256").update(evidence.trim(), "utf8").digest("hex");
+}
+
+export type EvidenceAssessment = {
+  verdict: "pass" | "fail";
+  reasons: string[];
+};
+
+/**
+ * Deterministic review of a ticket's evidence. It cannot prove the work happened; it proves the
+ * claim carries something another person can open and check. The chief reads that artifact.
+ */
+export function assessEvidence(evidence: string | null | undefined): EvidenceAssessment {
+  const text = evidence?.trim() ?? "";
+  if (!text) return { verdict: "fail", reasons: ["no_evidence: the ticket has no evidence"] };
+  if (text.length < EVIDENCE_MIN_CHARS)
+    return {
+      verdict: "fail",
+      reasons: [`too_short: ${text.length} characters; at least ${EVIDENCE_MIN_CHARS} are needed`],
+    };
+  const found = EVIDENCE_ARTIFACT_PATTERNS.filter(({ pattern }) => pattern.test(text));
+  if (found.length === 0)
+    return {
+      verdict: "fail",
+      reasons: ["no_artifact: evidence names no link, file, test result, or commit"],
+    };
+  return {
+    verdict: "pass",
+    reasons: [`has_artifact: ${found.map(({ label }) => label).join(", ")}`],
+  };
+}
+
+export type TicketReviewResult =
+  | { error: string }
+  | {
+      ok: true;
+      reviewId: string;
+      verdict: "pass" | "fail";
+      reasons: string[];
+      ticket: ReturnType<typeof toTicketDto>;
+    };
+
+/**
+ * The chief (or another bot that did not do the work) checks a ticket's evidence. A pass closes
+ * the ticket; a fail sends it back to `doing` with the reasons as a comment.
+ */
+export async function reviewTicketWork(
+  deps: TicketToolDeps,
+  input: {
+    spaceId: string;
+    userId: string;
+    reviewerBotId: string;
+    reviewerIsChief: boolean;
+    ref: string;
+    note?: string;
+  },
+): Promise<TicketReviewResult> {
+  if (!input.reviewerIsChief)
+    return { error: "Only the chief can review work. Ask the chief to review this ticket." };
+  const ref = input.ref.trim();
+  if (!ref) return { error: "ref is required." };
+  const board = await ensureBoard(deps.prisma, input.spaceId);
+  const ticket =
+    (await findTicket(deps.prisma, input.spaceId, board, { ref })) ??
+    (await findTicket(deps.prisma, input.spaceId, board, { id: ref }));
+  if (!ticket) return { error: `Ticket ${ref} not found.` };
+  if (ticket.status === "done" || ticket.status === "closed")
+    return { error: `Ticket ${ref} is already ${ticket.status}.` };
+  if (ticket.assigneeBotId === input.reviewerBotId)
+    return { error: "You cannot review your own work." };
+  if (!ticket.assigneeBotId)
+    return { error: "The ticket has no assignee, so there is no worker's evidence to review." };
+
+  const assessment = assessEvidence(ticket.evidence);
+  const note = input.note?.trim();
+  const review = await deps.prisma.ticketReview.create({
+    data: {
+      spaceId: input.spaceId,
+      ticketId: ticket.id,
+      reviewerBotId: input.reviewerBotId,
+      assigneeBotId: ticket.assigneeBotId,
+      verdict: assessment.verdict,
+      reasons: assessment.reasons,
+      evidenceHash: evidenceHash(ticket.evidence ?? ""),
+    },
+  });
+  const comment = [
+    `Review: ${assessment.verdict.toUpperCase()}`,
+    ...assessment.reasons.map((reason) => `- ${reason}`),
+    note ? `Note: ${note}` : "",
+    ticket.evidence ? `Evidence: ${sliceWellFormed(ticket.evidence, 600)}` : "Evidence: (none)",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  await commentTicket(deps, {
+    spaceId: input.spaceId,
+    botId: input.reviewerBotId,
+    userId: input.userId,
+    id: ticket.id,
+    body: comment,
+  });
+
+  // A pass closes the ticket; a fail returns it to the worker with the reasons above.
+  const nextStatus = assessment.verdict === "pass" ? "done" : "doing";
+  const updated = await updateTicket(deps, {
+    spaceId: input.spaceId,
+    botId: input.reviewerBotId,
+    userId: input.userId,
+    id: ticket.id,
+    status: nextStatus,
+    ...(assessment.verdict === "pass" ? { evidence: ticket.evidence ?? "" } : {}),
+  });
+  if ("error" in updated) return { error: updated.error ?? "Ticket update failed." };
+  if (!updated.ticket) return { error: "Ticket update failed." };
+  return {
+    ok: true,
+    reviewId: review.id,
+    verdict: assessment.verdict,
+    reasons: assessment.reasons,
+    ticket: updated.ticket,
+  };
+}
+
+
 export async function listBoardTickets(
   deps: TicketToolDeps,
   input: {
@@ -151,10 +300,27 @@ export async function getTicket(deps: TicketToolDeps, input: { spaceId: string; 
     (await findTicket(deps.prisma, input.spaceId, board, { ref })) ??
     (await findTicket(deps.prisma, input.spaceId, board, { id: ref }));
   if (!row) return { error: `Ticket ${ref} not found.` };
-  const comments = await listTicketComments(deps.prisma, input.spaceId, row.id);
+  const [comments, reviews] = await Promise.all([
+    listTicketComments(deps.prisma, input.spaceId, row.id),
+    deps.prisma.ticketReview.findMany({
+      where: { ticketId: row.id },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        reviewerBotId: true,
+        assigneeBotId: true,
+        verdict: true,
+        reasons: true,
+        evidenceHash: true,
+        createdAt: true,
+      },
+    }),
+  ]);
   return {
     ticket: toTicketDto(row, board.ticketPrefix),
     comments: comments.map(toTicketCommentDto),
+    reviews,
   };
 }
 
@@ -242,6 +408,30 @@ export async function updateTicket(
       return {
         evidenceError: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
       };
+    // Our change (0026): a bot cannot close a ticket on its own word. The latest verdict must be
+    // a pass by another bot on the same evidence. A human closing from the board has no botId
+    // and is not gated.
+    if (
+      (process.env.RAKAZO_EVIDENCE_MODE ?? "off") === "enforce" &&
+      data.status === "done" &&
+      input.botId
+    ) {
+      const evidence = data.evidence ?? current.evidence ?? "";
+      const latest = await tx.ticketReview.findFirst({
+        where: { ticketId: current.id },
+        orderBy: { createdAt: "desc" },
+      });
+      if (
+        !latest ||
+        latest.verdict !== "pass" ||
+        latest.evidenceHash !== evidenceHash(evidence) ||
+        latest.reviewerBotId === current.assigneeBotId
+      )
+        return {
+          reviewError:
+            "A bot cannot mark a ticket done without a passing review by another bot on the current evidence. Call review_work with the ticket reference.",
+        };
+    }
     const row = await tx.ticket.update({
       where: { id: current.id },
       data: {
@@ -267,6 +457,7 @@ export async function updateTicket(
   });
   if (!result) return { error: "Ticket not found." };
   if ("evidenceError" in result) return { error: result.evidenceError };
+  if ("reviewError" in result) return { error: result.reviewError };
   await deps.onTicketChange?.({
     spaceId: input.spaceId,
     boardId: board.id,

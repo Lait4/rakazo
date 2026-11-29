@@ -192,6 +192,79 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "create_team",
+    description:
+      "The chief creates a team with one permanent lead. Pass lead_bot_id to promote an existing bot, or lead_name to create the lead. The lead owns the team and asks for workers with request_hire.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", minLength: 1, description: "Team name, unique in this space." },
+        lead_bot_id: {
+          type: "string",
+          description: "Existing bot in this space to appoint as lead. Omit to create one.",
+        },
+        lead_name: { type: "string", description: "Name for a new lead bot." },
+        lead_description: { type: "string", description: "One-line public summary for the lead." },
+        lead_instructions: {
+          type: "string",
+          maxLength: BOT_INSTRUCTIONS_MAX_LENGTH,
+          description: "Private instructions for a new lead.",
+        },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "request_to_chief",
+    description:
+      "A team lead asks the chief for something outside its own authority: a permission or tool, a new bot or team change, information from another team, a budget, or another decision. For a worker, use request_hire. The chief reads it with list_chief_requests.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["permission", "new_bot", "organization", "information", "budget", "other"],
+          description: "What kind of decision you need.",
+        },
+        summary: { type: "string", minLength: 1, maxLength: 300, description: "One-line request." },
+        details: {
+          type: "string",
+          maxLength: 4000,
+          description: "Why you need it, what you tried, and what changes if approved.",
+        },
+      },
+      required: ["kind", "summary"],
+    },
+  },
+  {
+    name: "list_chief_requests",
+    description: "The chief lists requests sent by team leads. Defaults to pending.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: ["pending", "approved", "denied", "all"],
+          description: "Filter. Defaults to pending.",
+        },
+      },
+    },
+  },
+  {
+    name: "resolve_chief_request",
+    description:
+      "The chief answers a team lead's request with approved or denied and a note. Resolving records the decision; do the work itself with the matching tools.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        request_id: { type: "string", description: "Request id from list_chief_requests." },
+        status: { type: "string", enum: ["approved", "denied"] },
+        note: { type: "string", maxLength: 2000, description: "Why, and what happens next." },
+      },
+      required: ["request_id", "status"],
+    },
+  },
+  {
     name: "spawn_bot",
     description:
       "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
@@ -384,7 +457,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "set_child_instructions",
     description:
-      "Replace the instructions of a bot in this space. Identify it by bot_id or bot_name (exact). Pass expected_version from list_fleet with that bot_id. One instruction edit per bot per run. Needs the owner's approval.",
+      "Replace the instructions of a bot in this space. Identify it by bot_id or bot_name (exact). Pass expected_version from list_fleet with that bot_id. One instruction edit per bot per run. The chief may use it directly; any other bot needs the owner's approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -402,7 +475,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "set_child_bot_model",
     description:
-      "Set the model of a bot in this space, or reset it to the default with clear: true. Identify it by bot_id or bot_name (exact). Needs the owner's approval.",
+      "Set the model of a bot in this space, or reset it to the default with clear: true. Identify it by bot_id or bot_name (exact). The chief may use it directly; any other bot needs the owner's approval.",
     inputSchema: {
       type: "object",
       properties: {

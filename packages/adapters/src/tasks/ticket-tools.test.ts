@@ -5,8 +5,10 @@ import {
 } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
+  assessEvidence,
   commentTicket,
   createTicket,
+  evidenceHash,
   getTicket,
   listBoardTickets,
   updateTicket,
@@ -187,6 +189,7 @@ function mutationDeps() {
         ...data,
       })),
     },
+    ticketReview: { findFirst: vi.fn(async () => null) },
     $queryRaw: vi.fn(async () => []),
   };
   const prisma = {
@@ -194,6 +197,7 @@ function mutationDeps() {
     bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
+    ticketReview: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return {
@@ -373,6 +377,7 @@ describe("ticket mutations", () => {
     await expect(getTicket(s.deps, { spaceId: "ws", ref: "RAK-1" })).resolves.toEqual({
       ticket: expect.objectContaining({ ref: "RAK-1" }),
       comments: [],
+      reviews: [],
     });
     expect(s.prisma.ticket.findFirst).toHaveBeenCalledWith({
       where: { number: 1, spaceId: "ws", boardId: "board-1" },
@@ -459,5 +464,65 @@ describe("evidence contract", () => {
     await expect(
       updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
     ).resolves.toHaveProperty("ticket");
+  });
+
+  it("refuses a bot's done without an independent passing review (0026)", async () => {
+    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
+    const s = mutationDeps();
+    await expect(
+      updateTicket(s.deps, {
+        spaceId: "ws",
+        userId: "user-1",
+        botId: "bot-1",
+        id: "t1",
+        status: "done",
+        evidence: "https://example.com/result",
+      }),
+    ).resolves.toHaveProperty("error", expect.stringContaining("review_work"));
+    expect(s.tx.ticket.update).not.toHaveBeenCalled();
+  });
+
+  it("accepts a bot's done on a passing review of the same evidence (0026)", async () => {
+    vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
+    const s = mutationDeps();
+    const evidence = "https://example.com/result";
+    s.tx.ticketReview.findFirst.mockResolvedValueOnce({
+      verdict: "pass",
+      reviewerBotId: "chief-1",
+      evidenceHash: evidenceHash(evidence),
+    });
+    await expect(
+      updateTicket(s.deps, {
+        spaceId: "ws",
+        userId: "user-1",
+        botId: "bot-1",
+        id: "t1",
+        status: "done",
+        evidence,
+      }),
+    ).resolves.toHaveProperty("ticket");
+  });
+});
+
+describe("evidence assessment (0026)", () => {
+  it("rejects empty, short, and pointer-free evidence", () => {
+    expect(assessEvidence(null).verdict).toBe("fail");
+    expect(assessEvidence("short").reasons[0]).toContain("too_short");
+    expect(assessEvidence("I believe the work is finished and looks fine to me").reasons[0]).toContain(
+      "no_artifact",
+    );
+  });
+
+  it("passes evidence naming a link, a file, or a test result", () => {
+    expect(assessEvidence("Report: https://example.com/full-run with all details").verdict).toBe(
+      "pass",
+    );
+    expect(assessEvidence("Saved /home/ubuntu/report.md and checked it twice").verdict).toBe("pass");
+    expect(assessEvidence("Ran pnpm test: all tests passed after the fix").verdict).toBe("pass");
+  });
+
+  it("hashes the evidence so new evidence needs a new review", () => {
+    expect(evidenceHash(" a ")).toBe(evidenceHash("a"));
+    expect(evidenceHash("a")).not.toBe(evidenceHash("b"));
   });
 });

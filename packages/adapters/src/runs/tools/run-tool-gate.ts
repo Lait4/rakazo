@@ -120,6 +120,18 @@ export interface ToolCall {
 export type ToolHandler = (ctx: RunContext, call: ToolCall) => Promise<unknown>;
 export type ToolHandlers = Record<string, ToolHandler>;
 
+/**
+ * Our change (0027): the chief runs its own organization. These change a bot the chief owns,
+ * so an owner approval card on every edit would make "the chief appoints and configures" hollow.
+ * The constitution still reserves money, publishing, deletion, signing, and its own rules.
+ */
+function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean {
+  return (
+    bot.isChief &&
+    (toolName === "set_child_instructions" || toolName === "set_child_bot_model")
+  );
+}
+
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
 
 /**
@@ -358,13 +370,17 @@ export async function gateToolCall(
     (!catalogControlRead &&
       approvalToolNames.some(
         (toolName) =>
-          toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)) ||
+          (toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)) &&
+            !chiefActsDirectly(ctx.bot, toolName)) ||
           (!viaConnector && outsideRunToolRequiresApproval(run.trigger, toolName)),
       ));
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || toolRequiresExplicitApproval(name);
+  const mandatoryInAnyRun =
+    paying ||
+    unattendedWatch ||
+    (!chiefActsDirectly(ctx.bot, name) && toolRequiresExplicitApproval(name));
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;

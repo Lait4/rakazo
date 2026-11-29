@@ -137,6 +137,7 @@ function modelTurnRequest(
   const {
     agentSkillsLine,
     botDirectory,
+    companyState,
     hasHistoricalContext,
     pluginLine,
     prompt,
@@ -230,6 +231,7 @@ function modelTurnRequest(
       workspaceInstruction,
       agentEnvironmentInstruction,
       botDirectory,
+      companyState,
       pluginLine,
       agentSkillsLine,
       taughtSkillsLine,

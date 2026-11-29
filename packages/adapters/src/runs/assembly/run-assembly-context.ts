@@ -25,6 +25,7 @@ import { createReplyState } from "../lifecycle/run-progress.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
 import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js";
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
+import { loadCompanyState } from "./company-state.prompt.js";
 import { formatCurrentTimeInstruction } from "./current-time.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
 import type {
@@ -468,6 +469,14 @@ export async function buildTurnPrompt(
   const botDirectory =
     [renderBotDirectory(parts.tools.teammates), groupDirectory].filter(Boolean).join("\n\n") ||
     undefined;
+  // The chief answers from the organization's live state, not from an earlier turn's memory.
+  const companyState = parts.ctx.bot.isChief
+    ? await loadCompanyState(deps.prisma, {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        now: deps.now?.() ?? new Date(),
+      })
+    : undefined;
   return {
     pluginLine,
     taughtSkillsLine,
@@ -479,6 +488,7 @@ export async function buildTurnPrompt(
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,
     botDirectory,
+    companyState,
     turnCheckpoint,
   };
 }

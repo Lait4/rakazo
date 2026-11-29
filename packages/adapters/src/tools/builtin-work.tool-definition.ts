@@ -339,6 +339,23 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
+    name: "review_work",
+    description:
+      "Review a ticket's evidence as the chief. A pass closes the ticket; a fail returns it to doing with the reasons. Only a bot other than the assignee may review, and a bot cannot mark a ticket done without this pass.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "Ticket reference such as RAK-42, or the ticket id." },
+        note: {
+          type: "string",
+          maxLength: TICKET_COMMENT_MAX_LENGTH,
+          description: "Optional reviewer note, shown on the ticket with the verdict.",
+        },
+      },
+      required: ["ref"],
+    },
+  },
+  {
     name: "schedule_create",
     description:
       'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today. inChat true only when each run continues work this chat is doing, such as updating a draft or plan written here or fixing something started here; it then waits for work under way here. Otherwise false: it runs on time, seeing this chat\'s latest messages and its own earlier results. on: run on events too, or only (no timing); each run receives the event: webhook, git (a GitHub repo webhook the user adds with the routine URL and key; needs no connected app), chat (your connected chat app, by name), email (to your address from the owner or their domain).',

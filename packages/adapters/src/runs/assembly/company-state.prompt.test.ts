@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { formatCompanyState, type CompanyStateData } from "./company-state.prompt.js";
+
+const NOW = new Date("2026-11-29T10:00:00.000Z");
+
+const empty: CompanyStateData = {
+  teams: [],
+  bots: { total: 1, chiefs: 1, leads: 0, workers: 0, unassigned: 0 },
+  tickets: { open: 0, byStatus: {}, urgent: 0, stale: 0, doneWithoutEvidence: 0 },
+  pendingHires: 0,
+  pendingRequests: [],
+  failedRuns: [],
+  spending: { limit: null, spent: null, period: null },
+};
+
+describe("company state (0024)", () => {
+  it("names the real structure and the work waiting on the chief", () => {
+    const data: CompanyStateData = {
+      ...empty,
+      teams: [{ name: "Research", lead: "scout", members: 3 }],
+      bots: { total: 5, chiefs: 1, leads: 1, workers: 3, unassigned: 0 },
+      tickets: {
+        open: 4,
+        byStatus: { doing: 2, review: 2 },
+        urgent: 1,
+        stale: 1,
+        doneWithoutEvidence: 2,
+      },
+      pendingHires: 1,
+      pendingRequests: [{ kind: "budget", summary: "Need more tokens", from: "scout" }],
+      failedRuns: [{ bot: "worker", error: "model timeout" }],
+      spending: { limit: "$10.00", spent: "$4.00", period: "a month" },
+    };
+    const text = formatCompanyState(data, NOW);
+    expect(text).toContain("<company_state>");
+    expect(text).toContain("Research — lead: scout — 3 bots");
+    expect(text).toContain("doing 2, review 2");
+    expect(text).toContain("1 stale");
+    expect(text).toContain("2 done without evidence");
+    expect(text).toContain("[budget] Need more tokens (from scout)");
+    expect(text).toContain("worker: model timeout");
+    expect(text).toContain("$4.00 of $10.00");
+    expect(text).toContain("</company_state>");
+  });
+
+  it("says plainly when there is no team or no exception", () => {
+    const text = formatCompanyState(empty, NOW);
+    expect(text).toContain("Teams: none yet.");
+    expect(text).toContain("Failed runs in the last 24h: none recorded.");
+    expect(text).not.toContain("undefined");
+    expect(text).not.toContain("NaN");
+  });
+});

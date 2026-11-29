@@ -20,6 +20,7 @@ import {
   createTicket,
   getTicket,
   listBoardTickets,
+  reviewTicketWork,
   updateTicket,
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
@@ -208,6 +209,20 @@ export const taskTools: ToolHandlers = {
         userId: run.userId,
         id: String(args.id ?? ""),
         body: String(args.body ?? ""),
+      }),
+    );
+  },
+  async review_work(ctx, call) {
+    const { deps, run, bot } = ctx;
+    const { args } = call;
+    return call.finish(
+      await reviewTicketWork(deps, {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        reviewerBotId: bot.id,
+        reviewerIsChief: Boolean(bot.isChief),
+        ref: String(args.ref ?? ""),
+        ...(args.note !== undefined ? { note: String(args.note) } : {}),
       }),
     );
   },

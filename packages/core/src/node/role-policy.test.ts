@@ -133,6 +133,19 @@ describe("role policy validation", () => {
     expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
   });
 
+  it("accepts a wildcard allow with a deny list (0027)", () => {
+    const p = policy({
+      roles: {
+        chief: { allow: ["*"], deny: ["send_email"] },
+      },
+      bots: { "bot-chief": "chief" },
+    });
+    const issues = validateRolePolicy(p, ["web_search", "send_email", "shell"]);
+    expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
+    expect(roleGate({ botId: "bot-chief", tool: "web_search" }, p).denied).toBe(false);
+    expect(roleGate({ botId: "bot-chief", tool: "send_email" }, p).denied).toBe(true);
+  });
+
   it("warns when no bot is mapped", () => {
     const issues = validateRolePolicy(policy({ bots: {} }), ["web_search"]);
     expect(issues).toContainEqual(expect.objectContaining({ level: "warning", code: "no-bots" }));

@@ -279,7 +279,9 @@ export function validateRolePolicy(
     for (const tool of knownTools) {
       const allowed = def.allow.some((rule) => matchesTool(rule, tool));
       const denied = def.deny.some((rule) => matchesTool(rule, tool));
-      if (allowed && denied) {
+      // `allow: ["*"]` with a deny list is the intended "everything except" shape: deny wins,
+      // and the allow is not misleading. Only a concrete allow that the deny also matches is.
+      if (allowed && denied && !def.allow.includes("*")) {
         issues.push({
           level: "error",
           code: "allow-deny-conflict",

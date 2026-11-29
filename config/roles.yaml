@@ -1,30 +1,31 @@
-# سقف الأدوار — ملحقنا 0002، المنقّح في 0005.
+# سقف الأدوار — ملحقنا 0002، المنقّح في 0005 و0027.
 # لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
 # audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
 # الوضع المفعّل عند النشر: audit (أسبوع قياس قبل المنع).
 #
 # الدور سقف منع فقط: allow وdeny. الموافقات تبقى في محرك الموافقة الواحد،
 # والمال يبقى في سقف الصرف الواحد. لا نكرّر أيًا منهما هنا حتى لا ننشئ مسارًا ثانيًا.
+#
+# 0027: الرئيس مالك النظام، فلا سقف يمنعه من إدارة فرقه. القرارات المحفوظة ليحيى
+# (المال، النشر، الحذف، التوقيع، قواعد النظام) تُحكم بالدستور ومحرك الموافقة، لا بهذا الملف.
 
 default: deny
 
 roles:
   chief:
+    # Everything the runtime offers. The deny list is empty on purpose: a ceiling that
+    # re-decides money or publishing would be a second path for the same decision.
     allow:
-      - web_search
-      - web_fetch
-      - read_file
-      - list_files
-      - list_fleet
-      - create_child_routine
-      - schedule_create
-      - schedule_list
+      - "*"
+    deny: []
+
+  worker:
+    # A worker gets the tools its lead and the chief grant it through disabledBuiltinTools.
+    # The ceiling only keeps the host shell out by default.
+    allow:
+      - "*"
     deny:
       - shell
-      - request_purchase
-      - archive_bot
-      - set_child_instructions
-      - set_child_bot_model
 
   researcher:
     allow:
@@ -74,7 +75,9 @@ roles:
       - send_email
       - request_purchase
 
-# ربط البوتات الحقيقية: واحد رئيس وواحد رئيس فريق. بقية العمال تُضاف عند إنشائها.
+# ربط البوتات الحقيقية. البوتات التي ينشئها الرئيس لاحقًا تُضاف عند الحاجة،
+# وفي وضع audit لا يُمنع غير المربوط.
 bots:
   cmwwo2imvj4fufwj4lluqklv1: chief
-  cmwwoibrtxgr2jof8niixsult: researcher
+  cmx13tbdqt6479fc2i6ubkt4e: worker
+  cmx13tbjlnos1tjexhhocku1w: worker
