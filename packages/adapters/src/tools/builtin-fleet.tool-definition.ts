@@ -265,6 +265,34 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "set_computer_access",
+    description:
+      "The chief alone decides whether a bot uses the shared Team Computer or its own dedicated computer. No request is needed: grant or revoke whenever you see benefit. Existing files stay on the old computer; the new one starts with a fresh home.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "Bot in this space." },
+        mode: {
+          type: "string",
+          enum: ["team", "dedicated"],
+          description: "team = one shared computer; dedicated = a computer for this bot only.",
+        },
+      },
+      required: ["bot_id", "mode"],
+    },
+  },
+  {
+    name: "list_bot_capabilities",
+    description:
+      "The chief reads every bot's capabilities in one call: team and role flags, computer type, model, disabled and enabled tools, and instruction length. No bot is hidden from the chief.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "Only this bot; omit to list all active bots." },
+      },
+    },
+  },
+  {
     name: "spawn_bot",
     description:
       "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, computer, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",

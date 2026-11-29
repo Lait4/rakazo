@@ -124,6 +124,8 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "request_to_chief",
   "list_chief_requests",
   "resolve_chief_request",
+  "set_computer_access",
+  "list_bot_capabilities",
   "review_work",
   "message_user",
   "call_user",

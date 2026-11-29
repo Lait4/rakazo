@@ -5,7 +5,15 @@ const NOW = new Date("2026-11-29T10:00:00.000Z");
 
 const empty: CompanyStateData = {
   teams: [],
-  bots: { total: 1, chiefs: 1, leads: 0, workers: 0, unassigned: 0 },
+  bots: {
+    total: 1,
+    chiefs: 1,
+    leads: 0,
+    workers: 0,
+    unassigned: 0,
+    sharedComputer: 1,
+    dedicatedComputer: 0,
+  },
   tickets: { open: 0, byStatus: {}, urgent: 0, stale: 0, doneWithoutEvidence: 0 },
   pendingHires: 0,
   pendingRequests: [],
@@ -18,7 +26,15 @@ describe("company state (0024)", () => {
     const data: CompanyStateData = {
       ...empty,
       teams: [{ name: "Research", lead: "scout", members: 3 }],
-      bots: { total: 5, chiefs: 1, leads: 1, workers: 3, unassigned: 0 },
+      bots: {
+        total: 5,
+        chiefs: 1,
+        leads: 1,
+        workers: 3,
+        unassigned: 0,
+        sharedComputer: 4,
+        dedicatedComputer: 1,
+      },
       tickets: {
         open: 4,
         byStatus: { doing: 2, review: 2 },
@@ -34,6 +50,7 @@ describe("company state (0024)", () => {
     const text = formatCompanyState(data, NOW);
     expect(text).toContain("<company_state>");
     expect(text).toContain("Research — lead: scout — 3 bots");
+    expect(text).toContain("4 on the shared Team Computer, 1 on their own");
     expect(text).toContain("doing 2, review 2");
     expect(text).toContain("1 stale");
     expect(text).toContain("2 done without evidence");

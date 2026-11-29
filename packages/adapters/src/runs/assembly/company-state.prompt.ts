@@ -9,7 +9,15 @@ const MAX_LISTED = 5;
 
 export type CompanyStateData = {
   teams: Array<{ name: string; lead: string | null; members: number }>;
-  bots: { total: number; chiefs: number; leads: number; workers: number; unassigned: number };
+  bots: {
+    total: number;
+    chiefs: number;
+    leads: number;
+    workers: number;
+    unassigned: number;
+    sharedComputer: number;
+    dedicatedComputer: number;
+  };
   tickets: {
     open: number;
     byStatus: Record<string, number>;
@@ -49,7 +57,14 @@ export async function loadCompanyState(
       }),
       prisma.bot.findMany({
         where: { spaceId, userId, archivedAt: null },
-        select: { id: true, name: true, isChief: true, isTeamLead: true, teamId: true },
+        select: {
+          id: true,
+          name: true,
+          isChief: true,
+          isTeamLead: true,
+          teamId: true,
+          computer: { select: { scope: true } },
+        },
       }),
       prisma.ticket.findMany({
         where: { spaceId, status: { notIn: ["done", "closed"] } },
@@ -94,6 +109,8 @@ export async function loadCompanyState(
       leads: bots.filter((bot) => bot.isTeamLead).length,
       workers: bots.filter((bot) => !bot.isChief && !bot.isTeamLead && bot.teamId).length,
       unassigned: bots.filter((bot) => !bot.isChief && !bot.teamId).length,
+      sharedComputer: bots.filter((bot) => bot.computer?.scope === "team").length,
+      dedicatedComputer: bots.filter((bot) => bot.computer?.scope === "dedicated").length,
     },
     tickets: {
       open: tickets.length,
@@ -141,6 +158,7 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
           .join("; ")}.`
       : "Teams: none yet.",
     `Bots: ${data.bots.total} total; ${data.bots.chiefs} chief, ${data.bots.leads} leads, ${data.bots.workers} workers, ${data.bots.unassigned} unassigned.`,
+    `Computers: ${data.bots.sharedComputer} on the shared Team Computer, ${data.bots.dedicatedComputer} on their own; only you grant or move this with set_computer_access.`,
     `Tickets: ${data.tickets.open} open${status ? ` (${status})` : ""}; ${data.tickets.urgent} urgent/high; ${data.tickets.stale} stale > ${STALE_DAYS} days; ${data.tickets.doneWithoutEvidence} done without evidence.`,
     `Waiting on you: ${data.pendingHires} hire ${data.pendingHires === 1 ? "request" : "requests"}; ${data.pendingRequests.length} chief ${data.pendingRequests.length === 1 ? "request" : "requests"}${
       data.pendingRequests.length

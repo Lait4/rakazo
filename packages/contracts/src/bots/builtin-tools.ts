@@ -111,6 +111,8 @@ export const BUILTIN_TOOL_NAMES = [
   "request_to_chief",
   "list_chief_requests",
   "resolve_chief_request",
+  "set_computer_access",
+  "list_bot_capabilities",
   "create_space",
   "spawn_bot",
   "update_bot",
