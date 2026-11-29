@@ -146,13 +146,11 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
   const existing = await deps.prisma.team.findUnique({
     where: { spaceId_userId_name: { spaceId: run.spaceId, userId: run.userId, name } },
   });
-  if (existing) {
-    const lead = existing.leadBotId
-      ? await deps.prisma.bot.findUnique({
-          where: { id: existing.leadBotId },
-          select: { id: true, name: true },
-        })
-      : null;
+  if (existing?.leadBotId) {
+    const lead = await deps.prisma.bot.findUnique({
+      where: { id: existing.leadBotId },
+      select: { id: true, name: true },
+    });
     return call.finish({
       ok: true,
       duplicate: true,
@@ -160,6 +158,8 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
       lead,
     });
   }
+  // A team left without a lead by a failed earlier attempt is finished, not redeclared.
+  const duplicateTeam = Boolean(existing);
 
   const leadBotId = args.lead_bot_id ? String(args.lead_bot_id) : undefined;
   let lead: { id: string; name: string } | undefined;
@@ -175,9 +175,11 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
     lead = { id: candidate.id, name: candidate.name };
   }
 
-  const team = await deps.prisma.team.create({
-    data: { spaceId: run.spaceId, userId: run.userId, name, createdByBotId: bot.id },
-  });
+  const team =
+    existing ??
+    (await deps.prisma.team.create({
+      data: { spaceId: run.spaceId, userId: run.userId, name, createdByBotId: bot.id },
+    }));
 
   if (!lead) {
     const leadName = String(args.lead_name ?? `${name} Lead`).trim().slice(0, 80);
@@ -206,16 +208,18 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
     lead = { id: spawned.botId, name: spawned.name };
   }
 
-  await deps.prisma.$transaction([
-    deps.prisma.team.update({ where: { id: team.id }, data: { leadBotId: lead.id } }),
-    deps.prisma.bot.update({
+  // Interactive transaction: this client carries a database context, so Prisma's batch
+  // `$transaction([...])` refuses it (see row-security.ts).
+  await deps.prisma.$transaction(async (tx) => {
+    await tx.team.update({ where: { id: team.id }, data: { leadBotId: lead.id } });
+    await tx.bot.update({
       where: { id: lead.id },
       data: { isTeamLead: true, teamId: team.id, appointedByBotId: bot.id },
-    }),
-  ]);
+    });
+  });
 
   await recordAuditEvent({
-    action: "team.created",
+    action: duplicateTeam ? "team.lead.appointed" : "team.created",
     actor: { type: "bot", id: bot.id, label: bot.name },
     spaceId: run.spaceId,
     target: { type: "team", id: team.id, label: name },
@@ -223,7 +227,12 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
     threadId: thread.id,
     metadata: { teamId: team.id, leadBotId: lead.id, leadName: lead.name },
   });
-  return call.finish({ ok: true, team: { id: team.id, name: team.name }, lead });
+  return call.finish({
+    ok: true,
+    ...(duplicateTeam ? { duplicate: true, note: "Finished a team left without a lead." } : {}),
+    team: { id: team.id, name: team.name },
+    lead,
+  });
 }
 
 const CHIEF_REQUEST_KINDS = new Set([

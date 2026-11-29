@@ -189,7 +189,7 @@ function mutationDeps() {
         ...data,
       })),
     },
-    ticketReview: { findFirst: vi.fn(async () => null) },
+    ticketReview: { findFirst: vi.fn(async (): Promise<unknown> => null) },
     $queryRaw: vi.fn(async () => []),
   };
   const prisma = {
