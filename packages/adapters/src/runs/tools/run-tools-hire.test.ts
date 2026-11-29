@@ -1,11 +1,17 @@
 import { recordAuditEvent } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnBot } from "../../bots/child-bots.js";
+import { messageBot } from "../../messaging/bot-messages.js";
 import { hireTools } from "./run-tools-hire.js";
 
 vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   spawnBot: vi.fn(),
+}));
+
+vi.mock("../../messaging/bot-messages.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  messageBot: vi.fn(async () => ({ ok: true, botId: "chief-1", name: "Chief", delivered: "" })),
 }));
 
 vi.mock("@rakazo/db", async (importOriginal) => ({
@@ -39,6 +45,7 @@ function fakeCtx(bot: { isTeamLead: boolean; teamId: string | null }) {
 beforeEach(() => {
   vi.mocked(recordAuditEvent).mockClear();
   vi.mocked(spawnBot).mockReset();
+  vi.mocked(messageBot).mockClear();
   vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
   vi.stubEnv("RAKAZO_AGENT_RUN_USD", "");
   vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
@@ -185,5 +192,109 @@ describe("approve_hire", () => {
     const { call, updateRequest } = fakeChiefCtx(true, pending);
     await expect(call({ request_id: "hire-1" })).resolves.toEqual({ error: "no room" });
     expect(updateRequest).not.toHaveBeenCalled();
+  });
+});
+
+describe("request_to_chief (0028)", () => {
+  function leadCtx(isTeamLead: boolean) {
+    const create = vi.fn(async (input: { data: Record<string, unknown> }) => ({
+      id: "req-1",
+      ...input.data,
+    }));
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findUnique: async () => ({ isTeamLead, teamId: "team-1" }),
+            findFirst: async () => ({ id: "chief-1", name: "Chief" }),
+          },
+          chiefRequest: { findUnique: async () => null, create },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: { id: "lead-1", name: "Lead", spaceId: "space-1" },
+      thread: { id: "thread-1" },
+    };
+    const call = (args: Record<string, unknown>) =>
+      hireTools.request_to_chief!(
+        ctx as never,
+        {
+          name: "request_to_chief",
+          args,
+          effectKey: "effect-1",
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+    return { call, create };
+  }
+
+  it("records the request and wakes the chief", async () => {
+    const { call, create } = leadCtx(true);
+    await expect(
+      call({ kind: "budget", summary: "Need more tokens", details: "Two workers are blocked" }),
+    ).resolves.toEqual({ ok: true, requestId: "req-1", delivered: true, chief: "Chief" });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          kind: "budget",
+          summary: "Need more tokens",
+          teamId: "team-1",
+          requestedByBotId: "lead-1",
+        }),
+      }),
+    );
+    expect(messageBot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      { id: "lead-1", name: "Lead" },
+      expect.objectContaining({ bot_id: "chief-1", intent: "request" }),
+    );
+  });
+
+  it("refuses a bot that is not a team lead", async () => {
+    const { call, create } = leadCtx(false);
+    await expect(call({ kind: "budget", summary: "More tokens" })).resolves.toEqual({
+      error: "Only a team lead can send a request to the chief.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolve_chief_request (0028)", () => {
+  it("records the decision and replies to the lead", async () => {
+    const update = vi.fn(async () => ({ id: "req-1", status: "approved" }));
+    const ctx = {
+      deps: {
+        prisma: {
+          chiefRequest: {
+            findFirst: async () => ({ id: "req-1", summary: "Need a tool", status: "pending", teamId: "team-1", kind: "permission", requestedByBotId: "lead-1" }),
+            update,
+          },
+          bot: { findUnique: async () => ({ id: "lead-1", name: "Lead", archivedAt: null }) },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: { id: "chief-1", name: "Chief", isChief: true, spaceId: "space-1" },
+      thread: { id: "thread-1" },
+    };
+    const result = await hireTools.resolve_chief_request!(
+      ctx as never,
+      {
+        name: "resolve_chief_request",
+        args: { request_id: "req-1", status: "approved", note: "Granted" },
+        effectKey: "effect-1",
+        finish: async (value: unknown) => value,
+      } as never,
+    );
+    expect(result).toEqual({ ok: true, requestId: "req-1", status: "approved", delivered: true });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "approved", resolution: "Granted" }) }),
+    );
+    expect(messageBot).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ intent: "result" }),
+    );
   });
 });

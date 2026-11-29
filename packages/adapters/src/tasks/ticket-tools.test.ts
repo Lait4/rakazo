@@ -11,6 +11,7 @@ import {
   evidenceHash,
   getTicket,
   listBoardTickets,
+  reviewTicketWork,
   updateTicket,
 } from "./ticket-tools.js";
 
@@ -189,7 +190,13 @@ function mutationDeps() {
         ...data,
       })),
     },
-    ticketReview: { findFirst: vi.fn(async (): Promise<unknown> => null) },
+    ticketReview: {
+      findFirst: vi.fn(async (): Promise<unknown> => null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "review-1",
+        ...data,
+      })),
+    },
     $queryRaw: vi.fn(async () => []),
   };
   const prisma = {
@@ -197,7 +204,13 @@ function mutationDeps() {
     bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
-    ticketReview: { findMany: vi.fn(async () => []) },
+    ticketReview: {
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "review-1",
+        ...data,
+      })),
+    },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   };
   return {
@@ -524,5 +537,66 @@ describe("evidence assessment (0026)", () => {
   it("hashes the evidence so new evidence needs a new review", () => {
     expect(evidenceHash(" a ")).toBe(evidenceHash("a"));
     expect(evidenceHash("a")).not.toBe(evidenceHash("b"));
+  });
+});
+
+describe("review_work (0026)", () => {
+  it("closes a ticket on a passing review of evidence with an artifact", async () => {
+    const s = mutationDeps();
+    const evidence = "Report: https://example.com/full-run with all details";
+    s.tx.ticket.findFirst.mockResolvedValueOnce(
+      ticket({ status: "review", evidence }),
+    );
+    const result = await reviewTicketWork(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      reviewerBotId: "chief-1",
+      reviewerIsChief: true,
+      ref: "RAK-1",
+    });
+    expect(result).toMatchObject({ ok: true, verdict: "pass" });
+    expect(s.prisma.ticketReview.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          verdict: "pass",
+          reviewerBotId: "chief-1",
+          evidenceHash: evidenceHash(evidence),
+        }),
+      }),
+    );
+    expect(s.tx.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "done" }) }),
+    );
+  });
+
+  it("returns a ticket to doing when the evidence has no artifact", async () => {
+    const s = mutationDeps();
+    s.tx.ticket.findFirst.mockResolvedValueOnce(
+      ticket({ status: "review", evidence: "I believe it is finished and looks fine" }),
+    );
+    const result = await reviewTicketWork(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      reviewerBotId: "chief-1",
+      reviewerIsChief: true,
+      ref: "RAK-1",
+    });
+    expect(result).toMatchObject({ ok: true, verdict: "fail" });
+    expect(s.tx.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "doing" }) }),
+    );
+  });
+
+  it("does not let a bot review its own work", async () => {
+    const s = mutationDeps();
+    await expect(
+      reviewTicketWork(s.deps, {
+        spaceId: "ws",
+        userId: "user-1",
+        reviewerBotId: "bot-1",
+        reviewerIsChief: false,
+        ref: "RAK-1",
+      }),
+    ).resolves.toEqual({ error: "Only the chief can review work. Ask the chief to review this ticket." });
   });
 });
