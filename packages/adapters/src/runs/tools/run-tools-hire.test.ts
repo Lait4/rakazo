@@ -577,7 +577,7 @@ describe("team charter (0031)", () => {
   }
 
   const charter =
-    "This team watches Yahia's health and calendar. It does not spend money, publish, delete, or sign as Yahia. It reports one checked source per claim and closes work with a link or id.";
+    "This team watches the owner's health and calendar. It does not spend money, publish, delete, or sign as the owner. It reports one checked source per claim and closes work with a link or id.";
 
   it("only the chief sets a charter", async () => {
     const { call, update } = charterCtx({ isChief: false });
@@ -709,7 +709,7 @@ describe("grant_action (0030)", () => {
   it("refuses a grant that skipped the owner card", async () => {
     const { call, create } = grantCtx({ bypassApproval: true });
     await expect(call(valid)).resolves.toEqual({
-      error: "This grant needs Yahia's explicit approval.",
+      error: "This grant needs the owner's explicit approval.",
     });
     expect(create).not.toHaveBeenCalled();
   });

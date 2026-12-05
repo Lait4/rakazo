@@ -258,7 +258,7 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
         : ""
     }`,
     `Learning: ${data.learning.observations} active owner observations; ${data.learning.invalidatedRules} invalidated rules kept as evidence.`,
-    "Decision rule: decide ordinary reversible work yourself; ask Yahia only for reserved actions or an unexpected regression on cases already handled.",
+    "Decision rule: decide ordinary reversible work yourself; ask the owner only for reserved actions or an unexpected regression on cases already handled.",
     data.learning.activeRules.length
       ? `Active playbook rules: ${data.learning.activeRules.join("; ")}.`
       : "Active playbook rules: none yet.",

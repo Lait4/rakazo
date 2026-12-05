@@ -63,10 +63,10 @@
 
 - `create_team` الأول: نجح (`teamId cmx5dm5jq…`).
 - `create_team` الثاني: رُفض —
-  `Open teams limit reached (1). Delegate to an existing team or archive one first. A higher ceiling is Yahia's decision, not yours.`
+  `Open teams limit reached (1). Delegate to an existing team or archive one first. A higher ceiling is the owner's decision, not yours.`
 - `approve_hire` الأول: نجح، أُنشئ عامل واحد (`cmx5dm5np…`).
 - `approve_hire` الثاني: رُفض —
-  `Workers in this team limit reached (1). Give the work to the lead or an existing worker instead of hiring another. A higher ceiling is Yahia's decision, not yours.`
+  `Workers in this team limit reached (1). Give the work to the lead or an existing worker instead of hiring another. A higher ceiling is the owner's decision, not yours.`
 - بعد التنظيف: `bots=1 teams=0 hire_requests=0 work_requests=0 leases=0 running=0`.
 
 النشر: `rakazo/app:local` مبنية من `main`، الحاويات `api/worker/web/migrate` أُعيد تشغيلها

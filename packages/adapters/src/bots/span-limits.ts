@@ -5,7 +5,7 @@
  * to the queue that reaches it. Research on organisation design puts a ceiling on a
  * manager's direct reports, and the multi-agent scaling data shows diminishing returns
  * as collaboration units grow. These are hard, code-level caps, not advice: a chief that
- * wants more must ask Yahia, which keeps the ceiling a system property instead of a
+ * wants more must ask the owner, which keeps the ceiling a system property instead of a
  * line in a prompt that drifts away.
  *
  * Both are configurable, and both fail closed on nonsense values.
@@ -20,7 +20,7 @@ function positiveInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-/** Teams one chief may keep open at once. Yahia's stated target: 20 teams x 4 workers. */
+/** Teams one chief may keep open at once. The owner's stated target: 20 teams x 4 workers. */
 export function teamsMax(): number {
   return positiveInt(process.env.RAKAZO_TEAMS_MAX, 20);
 }
@@ -33,7 +33,7 @@ export function teamWorkersMax(): number {
 /** A refusal that tells the chief what to do instead of only saying no. */
 function quotaError(what: string, limit: number, hint: string): { error: string } {
   return {
-    error: `${what} limit reached (${limit}). ${hint} A higher ceiling is Yahia's decision, not yours.`,
+    error: `${what} limit reached (${limit}). ${hint} A higher ceiling is the owner's decision, not yours.`,
   };
 }
 

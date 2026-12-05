@@ -22,7 +22,7 @@ export const RESERVED_ACTIONS = [
     key: "deletion",
     label: "deleting shared data",
     // Only shared data. Forgetting one's own run secret or scratch memory is housekeeping,
-    // not deleting something that belongs to Yahia or another bot.
+    // not deleting something that belongs to the owner or another bot.
     builtinTools: [
       "archive_bot",
       "delete_email",
@@ -34,10 +34,10 @@ export const RESERVED_ACTIONS = [
   },
   {
     key: "signing",
-    label: "signing or sending in Yahia's name",
+    label: "signing or sending in the owner's name",
     builtinTools: ["claim_email_address", "send_email"],
     // Email and document actions only. A bot messaging a teammate or a chat channel is not
-    // signing as Yahia; those sends stay with the ordinary approval rules.
+    // signing as the owner; those sends stay with the ordinary approval rules.
     connectorActions: ["send_email", "reply_email", "sign", "submit"],
   },
   {

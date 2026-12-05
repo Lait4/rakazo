@@ -38,7 +38,7 @@ describe("span limits", () => {
       userId: "user-1",
     });
     expect(full?.error).toContain("Open teams limit reached (2)");
-    expect(full?.error).toContain("Yahia");
+    expect(full?.error).toContain("the owner");
   });
 
   it("counts only workers, not the lead, and points at the cheaper alternative", async () => {

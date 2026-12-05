@@ -61,7 +61,7 @@ describe("span-of-control enforcement", () => {
     expect(spawnBot).not.toHaveBeenCalled();
   });
 
-  it("refuses a team past the ceiling and points it at Yahia", async () => {
+  it("refuses a team past the ceiling and points it at the owner", async () => {
     vi.stubEnv("RAKAZO_TEAMS_MAX", "2");
     const ctx = {
       deps: {
@@ -81,7 +81,7 @@ describe("span-of-control enforcement", () => {
     expect(result).toEqual({
       error: expect.stringContaining("Open teams limit reached (2)"),
     });
-    expect(result.error).toContain("Yahia");
+    expect(result.error).toContain("the owner");
     expect(spawnBot).not.toHaveBeenCalled();
   });
 });

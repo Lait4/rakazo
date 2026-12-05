@@ -80,7 +80,7 @@ describe("learning loop (0032)", () => {
     });
     await expect(
       call("record_owner_observation", {
-        fact: "Yahia prefers one checked source per claim.",
+        fact: "the owner prefers one checked source per claim.",
         evidence: "message:cmx_old https://example.com/logs/run-12.txt",
         contradicts: "obs-old",
       }),

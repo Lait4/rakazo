@@ -236,7 +236,7 @@ async function importTeam(ctx: RunContext, call: ToolCall) {
   if (teamRoom) return call.finish(teamRoom);
   if (blueprint.workers.length > teamWorkersMax())
     return call.finish({
-      error: `The blueprint has ${blueprint.workers.length} workers; a team holds ${teamWorkersMax()}. A higher ceiling is Yahia's decision, not yours.`,
+      error: `The blueprint has ${blueprint.workers.length} workers; a team holds ${teamWorkersMax()}. A higher ceiling is the owner's decision, not yours.`,
     });
   const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
   if (budget.error) return call.finish(budget);
@@ -1148,7 +1148,7 @@ async function resolveChiefRequest(ctx: RunContext, call: ToolCall) {
 
 /**
  * A standing owner grant. The gate forces every call through an explicit approval card, so by the
- * time this handler runs Yahia has seen the exact action, bot and reason. The chief can ask, never
+ * time this handler runs the owner has seen the exact action, bot and reason. The chief can ask, never
  * decide.
  */
 async function grantAction(ctx: RunContext, call: ToolCall) {
@@ -1156,7 +1156,7 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   const { args, effectKey } = call;
   if (!bot.isChief) return call.finish({ error: "Only the chief can ask for a grant." });
   if (call.bypassApproval)
-    return call.finish({ error: "This grant needs Yahia's explicit approval." });
+    return call.finish({ error: "This grant needs the owner's explicit approval." });
 
   const action = String(args.action ?? "");
   if (!isReservedActionKey(action))
@@ -1165,7 +1165,7 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   if (!botId) return call.finish({ error: "bot_id is required." });
   const reason = String(args.reason ?? "").trim();
   if (reason.length < 10)
-    return call.finish({ error: "Say why Yahia should grant this, in at least 10 characters." });
+    return call.finish({ error: "Say why the owner should grant this, in at least 10 characters." });
 
   const target = await deps.prisma.bot.findFirst({
     where: { id: botId, spaceId: run.spaceId, archivedAt: null },

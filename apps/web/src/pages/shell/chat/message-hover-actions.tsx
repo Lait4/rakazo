@@ -2,7 +2,14 @@ import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { canReactToThreadMessage, MESSAGE_REACTIONS } from "@rakazo/contracts";
-import { canMarkMessageUnread, copyableMessageText, formatTimeSeparator } from "@rakazo/core";
+import {
+  canMarkMessageUnread,
+  canPinMessage,
+  copyableMessageText,
+  formatTimeSeparator,
+  skippableMessageImages,
+} from "@rakazo/core";
+import { imageSkipActionLabel, imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import {
   CopyTextFallback,
   DropdownMenu,
@@ -14,20 +21,28 @@ import {
   PopoverTrigger,
   useCopyText,
 } from "@rakazo/ui-web";
-import { Check, Copy, MessageSquareDot, MoreHorizontal, Reply, Smile } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ImageOff,
+  MessageSquareDot,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Reply,
+  Smile,
+  Square,
+  Volume2,
+} from "lucide-react";
 import { useState } from "react";
 import { MessageHoverMetadata } from "../../../components/messages/MessageHoverMetadata";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
+import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { useSave } from "../../../lib/query/query";
 
-export function MessageHoverActions({
-  message,
-  side,
-  speakerName,
-  onReply,
-  onMarkUnread,
-  markedUnread = false,
-  onReact,
-}: {
+import { useMessagePins } from "./message-pins";
+
+type MessageHoverActionsProps = {
   message: ThreadMessage;
   side: "start" | "end";
   /** Names whose message this is, when the chat names speakers. */
@@ -35,9 +50,57 @@ export function MessageHoverActions({
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
+  skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
+};
+
+export function MessageHoverActions(props: MessageHoverActionsProps) {
+  const { message, skipImageTarget } = props;
+  const images = skippableMessageImages(message, Boolean(skipImageTarget));
+  return skipImageTarget && images.length ? (
+    <MessageHoverActionsWithSkip {...props} target={skipImageTarget} images={images} />
+  ) : (
+    <MessageActions {...props} />
+  );
+}
+
+function MessageHoverActionsWithSkip({
+  target,
+  images,
+  ...props
+}: MessageHoverActionsProps & {
+  target: ArtifactTarget;
+  images: ReturnType<typeof skippableMessageImages>;
+}) {
+  const save = useSave({
+    save: (artifactId: string, rpc) =>
+      rpc.threads.skipImage({ ...target, messageId: props.message.id, artifactId }),
+    failed: imageSkipFailedLabel(),
+  });
+  return <MessageActions {...props} skipImage={{ ...save, images }} />;
+}
+
+function MessageActions({
+  message,
+  side,
+  speakerName,
+  onReply,
+  onMarkUnread,
+  markedUnread = false,
+  skipImage,
+  onReact,
+  speech,
+}: MessageHoverActionsProps & {
+  skipImage?: {
+    run: (artifactId: string) => void;
+    pending: boolean;
+    images: ReturnType<typeof skippableMessageImages>;
+  };
 }) {
   const { t } = useLingui();
+  const messagePins = useMessagePins();
+  const pinned = messagePins?.ids.has(message.id) ?? false;
   const [copiedNow, copy, copyFailed, resetCopy, copyFailedText] = useCopyText();
   // The text the last successful copy put on the clipboard: a message that changes during the
   // confirmation no longer shows as copied.
@@ -72,7 +135,10 @@ export function MessageHoverActions({
     "grid h-11 w-11 place-items-center text-muted-foreground transition-colors hover:text-foreground [@media(hover:hover)_and_(pointer:fine)]:h-7 [@media(hover:hover)_and_(pointer:fine)]:w-7";
 
   return (
-    <MessageHoverMetadata pinned={moreOpen || reactionsOpen || copied} side={side}>
+    <MessageHoverMetadata
+      pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}
+      side={side}
+    >
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling the rail does not want */}
       <div
         data-testid="message-hover-actions"
@@ -106,6 +172,16 @@ export function MessageHoverActions({
               ))}
             </PopoverContent>
           </Popover>
+        ) : null}
+        {speech?.speaking ? (
+          <button
+            type="button"
+            aria-label={t`Stop reading aloud`}
+            onClick={speech.onSpeak}
+            className={iconButtonClass}
+          >
+            <Square size={13} strokeWidth={1.7} />
+          </button>
         ) : null}
         <button
           type="button"
@@ -144,10 +220,42 @@ export function MessageHoverActions({
                 <Trans>Mark as unread</Trans>
               </DropdownMenuItem>
             ) : null}
+            {messagePins?.setPin && (pinned || canPinMessage(message)) ? (
+              <DropdownMenuItem
+                onClick={() => messagePins.setPin?.({ messageId: message.id, pinned: !pinned })}
+              >
+                {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                {pinned ? <Trans>Unpin message</Trans> : <Trans>Pin message</Trans>}
+              </DropdownMenuItem>
+            ) : null}
+            {skipImage
+              ? skipImage.images.map((image) => (
+                  <DropdownMenuItem
+                    key={image.artifactId}
+                    disabled={skipImage.pending}
+                    onClick={() => skipImage.run(image.artifactId)}
+                  >
+                    <ImageOff size={14} />
+                    {imageSkipActionLabel(image.name)}
+                  </DropdownMenuItem>
+                ))
+              : null}
             <DropdownMenuItem onClick={copyMessage}>
               <Copy size={14} strokeWidth={1.7} />
               <Trans>Copy</Trans>
             </DropdownMenuItem>
+            {speech && !speech.speaking ? (
+              <DropdownMenuItem
+                disabled={speech.disabled}
+                onClick={() => {
+                  setMoreOpen(false);
+                  speech.onSpeak();
+                }}
+              >
+                <Volume2 size={14} strokeWidth={1.7} />
+                <Trans>Read aloud</Trans>
+              </DropdownMenuItem>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         <span role="status" className="sr-only">
