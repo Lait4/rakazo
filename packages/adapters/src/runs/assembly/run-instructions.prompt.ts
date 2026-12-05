@@ -270,6 +270,11 @@ const FOLLOW_UP_INSTRUCTION =
 
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
+  // With hiring enforced a lasting bot has one door: a lead files request_hire for its team,
+  // the chief approves it with approve_hire. The old "call spawn_bot once and stop" line
+  // contradicted that chain, so it is gone while the chain is the law.
+  if ((process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce")
+    return "A lasting bot is created only through the hiring chain: a team lead files request_hire, the chief approves it with approve_hire. Do not call spawn_bot directly.";
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
   return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo}`;
 }
@@ -290,6 +295,13 @@ function fleetClause(
       ? `${listWords(approval)} ${approval.length > 1 ? "need" : "needs"} the owner's approval; the card shows what will run.`
       : undefined,
     "You can edit, re-model or schedule any bot in your current space.",
+    names.has("grant_action") ||
+    names.has("set_team_charter") ||
+    names.has("verify_claim") ||
+    names.has("record_owner_observation")
+      ? "Governance tools: grant_action asks Yahia for a reserved action; set_team_charter and read_team_charter hold a team's purpose; record_owner_observation, propose_playbook, start_improvement_experiment, verify_claim, conclude_experiment and list_learning_state run the learning loop. A rule is evidence-backed; never claim done without evidence, and state unknowns as unknowns."
+      : undefined,
+    "Before you call anything delivered: if you cannot name a link, file path, test result, or commit that shows the acceptance criterion met, then say it is not done and list what is still unknown. Reassurance is not evidence.",
     delegates
       ? "Subagents cannot use bot management tools; make these changes yourself."
       : undefined,
@@ -425,6 +437,8 @@ export function userTurnInstructions(parts: {
   botDirectory: string | undefined;
   /** The chief's live organization snapshot; never set for other bots. */
   companyState?: string | undefined;
+  /** The current bot's standing team charter; never set for the chief. */
+  teamCharter?: string | undefined;
   pluginLine: string | undefined;
   agentSkillsLine: string | undefined;
   taughtSkillsLine: string | undefined;
@@ -471,6 +485,7 @@ export function userTurnInstructions(parts: {
     ),
     parts.botDirectory,
     parts.companyState,
+    parts.teamCharter,
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "archive_bot",

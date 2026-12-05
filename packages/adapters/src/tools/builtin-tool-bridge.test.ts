@@ -68,7 +68,10 @@ describe("built-in tool bridge", () => {
     // without abbreviating; shell says to open the bot's screen when a graphical program
     // finds no display; schedule_create takes an end date for a repeat or watch, so a limited
     // stretch is one routine.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_319);
+    // Point 3-5 add owner grants, team charters and the learning loop to the deferred set;
+    // find_tool names them all, so the name index grew. Keep the ceiling just above that set.
+    // export_team adds one deferred name and its short description to that index.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(38_700);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );

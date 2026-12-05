@@ -108,6 +108,7 @@ model User {
   agentSecrets               AgentSecret[]
   createdTickets              Ticket[]                     @relation("TicketCreatorUser")
   ticketComments              TicketComment[]              @relation("TicketCommentAuthorUser")
+  grantsGranted               Grant[]                      @relation("GrantGranterUser")
   pushRegistrations           PushRegistration[]
   callPushDevices             CallPushDevice[]
   workActivityTokens          WorkActivityToken[]
@@ -701,6 +702,7 @@ model Space {
   botSections                 BotSection[]
   teams                       Team[]
   hireRequests                HireRequest[]
+  chiefAgendaItems            ChiefAgendaItem[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
   events                      Event[]
@@ -745,7 +747,8 @@ model Space {
   tickets                     Ticket[]
   ticketComments              TicketComment[]
   ticketReviews               TicketReview[]
-  chiefRequests               ChiefRequest[]
+  workRequests                WorkRequest[]
+  grants                      Grant[]
   agentSkillSpaces            AgentSkillSpace[]
   mcpServerSpaces             McpServerSpace[]
   capabilityInstallSpaces     CapabilityInstallSpace[]
@@ -1078,6 +1081,7 @@ model Bot {
   pages             Page[]
   tasks             Task[]
   runs              Run[]
+  agendaItems       ChiefAgendaItem[]
   steeringMessages  SteeringMessage[]
   mcpServers        BotMcpServer[]
   vaultCredentials  VaultCredentialBot[]
@@ -1087,6 +1091,8 @@ model Bot {
   assignedTickets   Ticket[]          @relation("TicketAssigneeBot")
   createdTickets    Ticket[]          @relation("TicketCreatorBot")
   ticketComments    TicketComment[]   @relation("TicketCommentAuthorBot")
+  grantsGranted     Grant[]           @relation("GrantGranterBot")
+  grantsReceived    Grant[]           @relation("GrantGranteeBot")
 
   externalConversations ExternalConversation[]
   emailAddress      BotEmailAddress?
@@ -1112,13 +1118,15 @@ model Team {
   userId          String
   user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   name            String
+  /// The team's durable purpose, boundaries, evidence standard and how it serves Yahia.
+  charter         String?
   leadBotId       String?   @unique
   createdByBotId  String?
   createdAt       DateTime  @default(now())
   archivedAt      DateTime?
   bots            Bot[]
   hireRequests    HireRequest[]
-  chiefRequests   ChiefRequest[]
+  workRequests    WorkRequest[]
 
   @@unique([spaceId, userId, name])
   @@index([spaceId, userId, createdAt])
@@ -1141,6 +1149,39 @@ model RoleLease {
 }
 
 /// A team lead asks for a worker; the chief approves and appoints. Never self-appointed.
+/// The chief's own agenda: what is open, why it matters, and when to look again. The chief
+/// writes it and reads it back at every wake, so a decision survives the turn that made it.
+/// Nothing here is created by the owner or by another bot; an empty agenda is empty.
+model ChiefAgendaItem {
+  id       String @id @default(cuid())
+  spaceId  String
+  space    Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  botId    String
+  bot      Bot    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  /// One line an owner would understand.
+  title    String
+  /// Why this is worth a turn now: the effect of leaving it, in words.
+  why      String @default("")
+  /// 1–5, for ordering only. Not a promise of accuracy.
+  impact   Int    @default(3)
+  cost     Int    @default(3)
+  /// open, done, dropped. Never deleted, so a closed item stays as a record.
+  status   String @default("open")
+  /// How the chief came to it, so a later turn can check the source.
+  source   String @default("")
+  /// What happened, with the evidence, when it was closed or moved.
+  note     String?
+  /// Wake me about this after this moment. Null never wakes: a forgotten item goes quiet.
+  reopenAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  closedAt  DateTime?
+
+  @@index([spaceId, status, reopenAt])
+  @@index([botId, status])
+  @@map("chief_agenda_items")
+}
+
 model HireRequest {
   id                String    @id @default(cuid())
   spaceId           String
@@ -1161,18 +1202,34 @@ model HireRequest {
   @@map("hire_requests")
 }
 
-/// A team lead's request to the chief: a permission, a new bot, an org change, information,
-/// a budget, or anything else that needs the chief's authority. Inert until the chief resolves it.
-model ChiefRequest {
+/// One request table for the whole chain: a worker asks its team lead, a lead asks the chief,
+/// and a lead assigns work to a worker. Inert until the receiver answers it.
+model WorkRequest {
   id               String    @id @default(cuid())
   spaceId          String
   space            Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   teamId           String?
   team             Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
   requestedByBotId String
+  /// The bot this request is addressed to. Null only on rows written before this column existed.
+  toBotId          String?
+  /// The request this one continues: a lead's request to the chief names the worker's request.
+  parentId         String?
+  parent           WorkRequest?  @relation("WorkRequestChain", fields: [parentId], references: [id], onDelete: SetNull)
+  children         WorkRequest[] @relation("WorkRequestChain")
+  /// 0 when a worker opens it, 1 when the lead forwards it upward. Deeper chains are refused.
+  depth            Int       @default(0)
   kind             String
   summary          String
   details          String?
+  /// What the sender already knows, as links, ids, or files.
+  inputs           String?
+  /// What the sender does not know and cannot find alone. The receiver answers this first.
+  unknowns         String?
+  /// How both sides will know the work is done.
+  acceptance       String?
+  /// What the work produced. Required before a request can be closed as done.
+  evidence         String?
   status           String    @default("pending")
   resolution       String?
   resolvedByBotId  String?
@@ -1180,10 +1237,120 @@ model ChiefRequest {
   dedupeKey        String?   @unique
   createdAt        DateTime  @default(now())
   resolvedAt       DateTime?
+  closedAt         DateTime?
 
   @@index([spaceId, status])
   @@index([teamId, status])
-  @@map("chief_requests")
+  @@index([toBotId, status])
+  @@index([parentId])
+  @@map("work_requests")
+}
+
+/// A standing permission for a bot. Reserved actions only come from the owner: the chief may ask
+/// for one, but it cannot grant itself money, publishing, deletion, signing, or core-rule changes.
+model Grant {
+  id              String    @id @default(cuid())
+  spaceId         String
+  space           Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  action          String
+  /// Optional target such as a bot id, site, file, or ticket the grant is limited to.
+  scope           String?
+  /// Only "owner" can authorize a reserved action. "chief" is for non-reserved internal grants.
+  source          String    @default("owner")
+  grantedByUserId String?
+  grantedByUser   User?     @relation("GrantGranterUser", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  grantedByBotId  String?
+  grantedByBot    Bot?      @relation("GrantGranterBot", fields: [grantedByBotId], references: [id], onDelete: SetNull)
+  granteeBotId    String
+  granteeBot      Bot?      @relation("GrantGranteeBot", fields: [granteeBotId], references: [id], onDelete: Cascade)
+  reason          String?
+  expiresAt       DateTime?
+  revokedAt       DateTime?
+  /// Stable key of the approved tool call, so a retry never records the grant twice.
+  dedupeKey       String?   @unique
+  createdAt       DateTime  @default(now())
+
+  @@index([spaceId, action, granteeBotId])
+  @@index([spaceId, granteeBotId])
+  @@map("grants")
+}
+
+/// What the system has learned about Yahia. A contradiction does not erase the earlier fact; it
+/// marks it invalidated so the change stays visible.
+model OwnerObservation {
+  id               String    @id @default(cuid())
+  spaceId          String
+  fact             String
+  evidence         String
+  status           String    @default("active")
+  confidence       Int       @default(1)
+  createdByBotId   String
+  supersededById   String?
+  createdAt        DateTime  @default(now())
+
+  @@index([spaceId, status, createdAt])
+  @@map("owner_observations")
+}
+
+/// A standing rule the chief is trying. It only becomes active after a verifier checks it.
+model PlaybookEntry {
+  id                  String    @id @default(cuid())
+  spaceId             String
+  rule                String
+  why                 String?
+  evidence            String
+  status              String    @default("trial")
+  confidence          Int       @default(1)
+  observationId       String?
+  experimentId        String?
+  createdByBotId      String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([spaceId, status, updatedAt])
+  @@map("playbook_entries")
+}
+
+/// One explicit verdict. Evidence is required; a contradiction fails closed and is kept.
+model ClaimVerification {
+  id               String    @id @default(cuid())
+  spaceId          String
+  claim                 String
+  verdict               String
+  evidence              String
+  /// Proof that a passing rule did not reduce accuracy on already processed cases.
+  nonRegressionEvidence String?
+  playbookEntryId       String?
+  checkedByBotId   String
+  runId            String?
+  createdAt        DateTime  @default(now())
+
+  @@index([spaceId, createdAt])
+  @@index([playbookEntryId])
+  @@map("claim_verifications")
+}
+
+/// A bounded attempt to improve a rule, with a baseline and an acceptance test.
+model ImprovementExperiment {
+  id              String    @id @default(cuid())
+  spaceId         String
+  hypothesis      String
+  change          String
+  baseline        String
+  target          String
+  acceptance      String
+  status                String    @default("running")
+  result                String?
+  evidence              String?
+  /// Required when a passed experiment promotes a rule: no regression on cases already seen.
+  nonRegressionEvidence String?
+  playbookEntryId       String?
+  createdByBotId  String
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+
+  @@index([spaceId, status, startedAt])
+  @@map("improvement_experiments")
 }
 
 model BotSection {
@@ -1707,6 +1874,12 @@ model Routine {
   thinkingLevel  String?
   watch          Json?
   watchState     Json?
+  /// Chief pulse: the scheduler wakes this routine only when the space actually changed, and
+  /// says nothing at all when it did not. The model is not called for a quiet tick.
+  pulse          Boolean   @default(false)
+  /// Watermark of the last pulse. Only what happened after it counts, so one failure or one
+  /// message wakes the chief once and never again.
+  pulseAt        DateTime?
   lastRunAt      DateTime?
   nextRunAt      DateTime?
   endsAt         DateTime?

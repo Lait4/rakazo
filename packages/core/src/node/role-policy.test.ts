@@ -83,7 +83,7 @@ describe("role ceiling", () => {
     const previousMode = process.env.RAKAZO_ROLES_MODE;
     const previousFile = process.env.RAKAZO_ROLES_FILE;
     process.env.RAKAZO_ROLES_MODE = "enforce";
-    process.env.RAKAZO_ROLES_FILE = "/nonexistent/yahya-roles.yaml";
+    process.env.RAKAZO_ROLES_FILE = "/nonexistent/owner-roles.yaml";
     reloadRolePolicy();
     try {
       const loaded = getRolePolicy();

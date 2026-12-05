@@ -96,7 +96,8 @@ export const EVIDENCE_MIN_CHARS = 24;
 const EVIDENCE_ARTIFACT_PATTERNS: ReadonlyArray<{ pattern: RegExp; label: string }> = [
   { pattern: /https?:\/\/\S+/i, label: "a link" },
   {
-    pattern: /(?:^|\s)(?:\/|\.{1,2}\/)[\w./-]+\.\w{1,8}\b/,
+    // A path is a path even without an extension: /home/ubuntu/note is checkable too.
+    pattern: /(?:^|\s)(?:\/|\.{1,2}\/)[\w.-]+(?:\/[\w.-]+)*/,
     label: "a file path",
   },
   {

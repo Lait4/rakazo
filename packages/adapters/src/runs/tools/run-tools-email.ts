@@ -247,6 +247,8 @@ async function claimEmailAddress(ctx: RunContext, call: ToolCall) {
   const domain = deps.inboundEmailDomain;
   if (!domain) return call.finish({ error: "This server doesn't receive email." });
   if (run.userId !== bot.userId) return call.finish({ error: "Only the bot's owner can do that." });
+  if (call.bypassApproval)
+    return call.finish({ error: "Claiming an address needs Yahia's explicit approval." });
   const parsed = BotEmailNameSchema.safeParse(call.args.name);
   if (!parsed.success) {
     return call.finish({ error: parsed.error.issues[0]?.message ?? "Choose another name." });

@@ -59,7 +59,7 @@ describe("request_hire", () => {
     ).resolves.toEqual({ ok: true, requestId: "hire-1", status: "pending" });
     expect(create).toHaveBeenCalledOnce();
     expect(recordAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "hire.requested", metadata: expect.objectContaining({ roleName: "Researcher" }) }),
+      expect.objectContaining({ action: "hire.requested", metadata: expect.objectContaining({ roleName: "researcher" }) }),
     );
   });
 
@@ -95,7 +95,7 @@ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
   const ctx = {
     deps: {
       prisma: {
-        bot: { update: updateBot },
+        bot: { update: updateBot, count: async () => 0 },
         hireRequest: { findFirst: async () => request, update: updateRequest },
         roleLease: { create: createLease },
       },
@@ -122,7 +122,7 @@ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
 const pending = {
   id: "hire-1",
   teamId: "team-1",
-  roleName: "Researcher",
+  roleName: "researcher",
   tools: ["web_search"],
   status: "pending",
 };
@@ -155,7 +155,17 @@ describe("approve_hire", () => {
     expect(spawnBot).toHaveBeenCalledOnce();
     expect(updateBot).toHaveBeenCalledWith({
       where: { id: "worker-1" },
-      data: { teamId: "team-1", appointedByBotId: "chief-1" },
+      data: expect.objectContaining({
+        teamId: "team-1",
+        appointedByBotId: "chief-1",
+        disabledBuiltinTools: expect.arrayContaining(["shell"]),
+      }),
+    });
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "worker-1" },
+      data: expect.objectContaining({
+        disabledBuiltinTools: expect.not.arrayContaining(["web_search"]),
+      }),
     });
     expect(updateRequest).toHaveBeenCalledWith({
       where: { id: "hire-1" },
@@ -195,6 +205,530 @@ describe("approve_hire", () => {
   });
 });
 
+describe("assign_bot_to_team", () => {
+  function fakeAssignCtx(input: {
+    chief?: boolean;
+    target?: Record<string, unknown> | null;
+    team?: Record<string, unknown> | null;
+  }) {
+    const updateBot = vi.fn(async () => undefined);
+    const updateTeam = vi.fn(async () => undefined);
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findFirst: async () => input.target ?? null,
+            update: updateBot,
+            count: async () => 0,
+          },
+          team: { findFirst: async () => input.team ?? null, update: updateTeam },
+          $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+            fn({ bot: { update: updateBot }, team: { update: updateTeam } }),
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: { id: "chief-1", name: "Chief", spaceId: "space-1", isChief: input.chief ?? true },
+      thread: { id: "thread-1" },
+    };
+    const call = (args: Record<string, unknown>) =>
+      hireTools.assign_bot_to_team!(
+        ctx as never,
+        { name: "assign_bot_to_team", args, finish: async (result: unknown) => result } as never,
+      );
+    return { call, updateBot, updateTeam };
+  }
+
+  const member = {
+    id: "scout-1",
+    name: "scout",
+    isChief: false,
+    isTeamLead: false,
+    teamId: null,
+    team: null,
+  };
+  const team = { id: "team-1", name: "فريق-بحث", leadBotId: "lead-1" };
+
+  it("refuses a non-chief", async () => {
+    const { call } = fakeAssignCtx({ chief: false, target: member, team });
+    await expect(call({ bot_id: "scout-1", team_id: "team-1" })).resolves.toEqual({
+      error: "Only the chief can assign a bot to a team.",
+    });
+  });
+
+  it("moves an existing bot without archiving it", async () => {
+    const { call, updateBot, updateTeam } = fakeAssignCtx({ target: member, team });
+    await expect(call({ bot_id: "scout-1", team_id: "team-1" })).resolves.toEqual({
+      ok: true,
+      bot: { id: "scout-1", name: "scout" },
+      team: { id: "team-1", name: "فريق-بحث" },
+      role: "member",
+      previousTeam: null,
+    });
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "scout-1" },
+      data: { teamId: "team-1", isTeamLead: false, appointedByBotId: "chief-1" },
+    });
+    expect(updateTeam).not.toHaveBeenCalled();
+    expect(recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "team.bot.assigned" }),
+    );
+  });
+
+  it("refuses to strip a lead from another team", async () => {
+    const { call, updateBot } = fakeAssignCtx({
+      target: { ...member, isTeamLead: true, teamId: "team-2", team: { name: "تجربة" } },
+      team,
+    });
+    await expect(call({ bot_id: "scout-1", team_id: "team-1" })).resolves.toEqual({
+      error: 'That bot leads "تجربة". Assign a new lead there first.',
+    });
+    expect(updateBot).not.toHaveBeenCalled();
+  });
+
+  it("promotes a member and demotes the previous lead to a member", async () => {
+    const { call, updateBot, updateTeam } = fakeAssignCtx({ target: member, team });
+    await expect(
+      call({ bot_id: "scout-1", team_id: "team-1", as_lead: true }),
+    ).resolves.toEqual({
+      ok: true,
+      bot: { id: "scout-1", name: "scout" },
+      team: { id: "team-1", name: "فريق-بحث" },
+      role: "lead",
+      previousTeam: null,
+    });
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "lead-1" },
+      data: { isTeamLead: false },
+    });
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "scout-1" },
+      data: { teamId: "team-1", isTeamLead: true, appointedByBotId: "chief-1" },
+    });
+    expect(updateTeam).toHaveBeenCalledWith({
+      where: { id: "team-1" },
+      data: { leadBotId: "scout-1" },
+    });
+    expect(recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "team.lead.changed" }),
+    );
+  });
+
+  it("refuses the chief itself", async () => {
+    const { call } = fakeAssignCtx({ target: { ...member, id: "chief-1", isChief: true }, team });
+    await expect(call({ bot_id: "chief-1", team_id: "team-1" })).resolves.toEqual({
+      error: "The chief cannot join a team.",
+    });
+  });
+
+  it("refuses an unknown team", async () => {
+    const { call } = fakeAssignCtx({ target: member, team: null });
+    await expect(call({ bot_id: "scout-1", team_id: "team-1" })).resolves.toEqual({
+      error: "Unknown team in this space.",
+    });
+  });
+});
+
+describe("work request chain", () => {
+  function chainCtx(input: {
+    bot?: Record<string, unknown>;
+    team?: Record<string, unknown> | null;
+    target?: Record<string, unknown> | null;
+    request?: Record<string, unknown> | null;
+    rows?: Record<string, unknown>[];
+  } = {}) {
+    const create = vi.fn(async (value: { data: Record<string, unknown> }) => ({
+      id: "req-new",
+      ...value.data,
+    }));
+    const update = vi.fn(async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
+      id: value.where.id,
+      ...value.data,
+    }));
+    const findMany = vi.fn(async () => input.rows ?? []);
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findUnique: async ({ where }: { where: { id: string } }) =>
+              where.id === "lead-1"
+                ? { id: "lead-1", name: "Lead", archivedAt: null }
+                : (input.bot ?? {
+                    id: "worker-1",
+                    name: "Worker",
+                    isChief: false,
+                    isTeamLead: false,
+                    teamId: "team-1",
+                  }),
+            findFirst: async () => input.target ?? null,
+            findMany: async () => [],
+            count: async () => 0,
+          },
+          team: {
+            findFirst: async () =>
+              input.team === undefined
+                ? { id: "team-1", name: "فريق-بحث", leadBotId: "lead-1" }
+                : input.team,
+            findMany: async () => [],
+          },
+          workRequest: {
+            findUnique: async () => null,
+            findFirst: async () => input.request ?? null,
+            findMany,
+            create,
+            update,
+          },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: {
+        id: "worker-1",
+        name: "Worker",
+        spaceId: "space-1",
+        isChief: false,
+        isTeamLead: false,
+      },
+      thread: { id: "thread-1" },
+    };
+    const call = (tool: string, args: Record<string, unknown>) =>
+      hireTools[tool]!(
+        ctx as never,
+        {
+          name: tool,
+          args,
+          effectKey: "effect-1",
+          finish: async (result: unknown) => result,
+          persistEffectResult: async () => true,
+        } as never,
+      );
+    return { call, create, update, findMany };
+  }
+
+  it("a worker's request goes to its own lead, not the chief", async () => {
+    const { call, create } = chainCtx();
+    await expect(
+      call("request_to_lead", {
+        kind: "information",
+        summary: "Need the source list",
+        unknowns: "Which sources count as trusted here",
+        acceptance: "One checked list with links",
+      }),
+    ).resolves.toEqual({ ok: true, requestId: "req-new", delivered: true, to: "Lead" });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          toBotId: "lead-1",
+          teamId: "team-1",
+          requestedByBotId: "worker-1",
+          depth: 0,
+          unknowns: "Which sources count as trusted here",
+          acceptance: "One checked list with links",
+        }),
+      }),
+    );
+  });
+
+  it("a contradiction creates a replacement and invalidates the old request", async () => {
+    const { call, create, update } = chainCtx({
+      request: {
+        id: "req-old",
+        status: "approved",
+        summary: "Use the first source list",
+        requestedByBotId: "worker-1",
+        toBotId: "lead-1",
+      },
+    });
+    await expect(
+      call("request_to_lead", {
+        kind: "information",
+        summary: "Use the corrected source list",
+        contradicts_request_id: "req-old",
+      }),
+    ).resolves.toEqual({ ok: true, requestId: "req-new", delivered: true, to: "Lead" });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "req-old" },
+      data: { status: "invalidated" },
+    });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ dedupeKey: "work-request-contradiction:effect-1" }),
+      }),
+    );
+  });
+
+  it("the chief cannot send a worker request", async () => {
+    const { call, create } = chainCtx({
+      bot: { id: "chief-1", name: "Chief", isChief: true, isTeamLead: false, teamId: null },
+    });
+    await expect(call("request_to_lead", { kind: "other", summary: "x" })).resolves.toEqual({
+      error: "The chief answers requests; it does not send one to a lead.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("a lead cannot assign work outside its own team", async () => {
+    const leadBot = {
+      id: "lead-1",
+      name: "Lead",
+      isChief: false,
+      isTeamLead: true,
+      teamId: "team-1",
+    };
+    const { call, create } = chainCtx({
+      bot: leadBot,
+      target: { id: "other-1", name: "Other", isTeamLead: false, teamId: "team-2" },
+    });
+    await expect(
+      call("assign_work", { bot_id: "other-1", summary: "Do the thing" }),
+    ).resolves.toEqual({ error: "You can only assign work to a worker in your own team." });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("closing without evidence is refused", async () => {
+    const { call, update } = chainCtx({ request: { id: "req-1", toBotId: "worker-1", status: "pending" } });
+    await expect(call("close_request", { request_id: "req-1", evidence: "x" })).resolves.toEqual({
+      error: "Evidence is required: a link, file path, id, or test result.",
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("closing with evidence marks the request done", async () => {
+    const { call, update } = chainCtx({
+      request: {
+        id: "req-1",
+        toBotId: "worker-1",
+        requestedByBotId: "lead-1",
+        status: "pending",
+        summary: "Write the note",
+      },
+    });
+    await expect(
+      call("close_request", {
+        request_id: "req-1",
+        evidence: "file:///home/ubuntu/note.md",
+        unknowns: "none",
+      }),
+    ).resolves.toEqual({ ok: true, requestId: "req-1", status: "done", delivered: true });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "req-1" },
+      data: expect.objectContaining({ status: "done", evidence: "file:///home/ubuntu/note.md" }),
+    });
+  });
+
+  it("incoming list only reads requests addressed to this bot", async () => {
+    const { call, findMany } = chainCtx({ rows: [] });
+    await call("list_team_requests", { direction: "in", status: "pending" });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ toBotId: "worker-1", status: "pending" }),
+      }),
+    );
+  });
+});
+
+describe("team charter (0031)", () => {
+  function charterCtx(options: {
+    isChief?: boolean;
+    team?: Record<string, unknown> | null;
+    botTeamId?: string | null;
+  } = {}) {
+    const update = vi.fn(async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
+      id: value.where.id,
+      name: "فريق-بحث",
+      ...value.data,
+    }));
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findUnique: async () => ({ teamId: options.botTeamId === undefined ? "team-1" : options.botTeamId }),
+          },
+          team: {
+            findFirst: async () =>
+              options.team === undefined
+                ? { id: "team-1", name: "فريق-بحث", charter: "Purpose, boundaries and evidence." }
+                : options.team,
+            update,
+          },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: {
+        id: "chief-1",
+        name: "Chief",
+        spaceId: "space-1",
+        isChief: options.isChief ?? true,
+        isTeamLead: false,
+      },
+      thread: { id: "thread-1" },
+    };
+    const call = (tool: string, args: Record<string, unknown>) =>
+      hireTools[tool]!(
+        ctx as never,
+        {
+          name: tool,
+          args,
+          effectKey: "effect-1",
+          bypassApproval: false,
+          finish: async (result: unknown) => result,
+          persistEffectResult: async () => true,
+        } as never,
+      );
+    return { call, update };
+  }
+
+  const charter =
+    "This team watches Yahia's health and calendar. It does not spend money, publish, delete, or sign as Yahia. It reports one checked source per claim and closes work with a link or id.";
+
+  it("only the chief sets a charter", async () => {
+    const { call, update } = charterCtx({ isChief: false });
+    await expect(
+      call("set_team_charter", { team_id: "team-1", charter }),
+    ).resolves.toEqual({ error: "Only the chief can set a team charter." });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("the chief stores the charter on the team", async () => {
+    const { call, update } = charterCtx();
+    await expect(call("set_team_charter", { team_id: "team-1", charter })).resolves.toEqual({
+      ok: true,
+      teamId: "team-1",
+      team: "فريق-بحث",
+      charter,
+    });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "team-1" },
+      data: { charter },
+      select: { id: true, name: true, charter: true },
+    });
+  });
+
+  it("a worker reads its own team's charter", async () => {
+    const { call } = charterCtx({ isChief: false });
+    await expect(call("read_team_charter", {})).resolves.toEqual({
+      ok: true,
+      teamId: "team-1",
+      team: "فريق-بحث",
+      charter: "Purpose, boundaries and evidence.",
+      note: undefined,
+    });
+  });
+
+  it("a missing charter is reported, not invented", async () => {
+    const { call } = charterCtx({
+      isChief: false,
+      team: { id: "team-1", name: "فريق-بحث", charter: null },
+    });
+    await expect(call("read_team_charter", {})).resolves.toEqual({
+      ok: true,
+      teamId: "team-1",
+      team: "فريق-بحث",
+      charter: null,
+      note: "This team has no charter yet. Ask the chief to set one.",
+    });
+  });
+});
+
+describe("grant_action (0030)", () => {
+  function grantCtx(options: {
+    isChief?: boolean;
+    bypassApproval?: boolean;
+    target?: Record<string, unknown> | null;
+    duplicate?: Record<string, unknown> | null;
+  } = {}) {
+    const create = vi.fn(async (value: { data: Record<string, unknown> }) => ({
+      id: "grant-new",
+      ...value.data,
+    }));
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findFirst: async () =>
+              options.target === undefined
+                ? { id: "worker-1", name: "Worker" }
+                : options.target,
+          },
+          grant: {
+            findUnique: async () => options.duplicate ?? null,
+            create,
+          },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: {
+        id: "chief-1",
+        name: "Chief",
+        spaceId: "space-1",
+        isChief: options.isChief ?? true,
+        isTeamLead: false,
+      },
+      thread: { id: "thread-1" },
+    };
+    const call = (args: Record<string, unknown>) =>
+      hireTools.grant_action!(
+        ctx as never,
+        {
+          name: "grant_action",
+          args,
+          effectKey: "effect-1",
+          bypassApproval: options.bypassApproval ?? false,
+          finish: async (result: unknown) => result,
+          persistEffectResult: async () => true,
+        } as never,
+      );
+    return { call, create };
+  }
+
+  const valid = {
+    action: "money",
+    bot_id: "worker-1",
+    reason: "The team needs to pay a checked invoice.",
+  };
+
+  it("records an owner grant after explicit approval", async () => {
+    const { call, create } = grantCtx();
+    await expect(call(valid)).resolves.toEqual({
+      ok: true,
+      grantId: "grant-new",
+      action: "money",
+      bot: "Worker",
+      expiresAt: expect.any(String),
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: "money",
+        source: "owner",
+        grantedByUserId: "user-1",
+        grantedByBotId: "chief-1",
+        granteeBotId: "worker-1",
+        dedupeKey: "grant-action:effect-1",
+      }),
+    });
+  });
+
+  it("refuses a grant that skipped the owner card", async () => {
+    const { call, create } = grantCtx({ bypassApproval: true });
+    await expect(call(valid)).resolves.toEqual({
+      error: "This grant needs Yahia's explicit approval.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a non-chief grant request", async () => {
+    const { call, create } = grantCtx({ isChief: false });
+    await expect(call(valid)).resolves.toEqual({ error: "Only the chief can ask for a grant." });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown action", async () => {
+    const { call, create } = grantCtx();
+    await expect(call({ ...valid, action: "anything" })).resolves.toEqual({
+      error: "Unknown reserved action.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe("request_to_chief (0028)", () => {
   function leadCtx(isTeamLead: boolean) {
     const create = vi.fn(async (input: { data: Record<string, unknown> }) => ({
@@ -208,7 +742,7 @@ describe("request_to_chief (0028)", () => {
             findUnique: async () => ({ isTeamLead, teamId: "team-1" }),
             findFirst: async () => ({ id: "chief-1", name: "Chief" }),
           },
-          chiefRequest: { findUnique: async () => null, create },
+          workRequest: { findUnique: async () => null, create },
         },
       },
       run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
@@ -232,7 +766,13 @@ describe("request_to_chief (0028)", () => {
     const { call, create } = leadCtx(true);
     await expect(
       call({ kind: "budget", summary: "Need more tokens", details: "Two workers are blocked" }),
-    ).resolves.toEqual({ ok: true, requestId: "req-1", delivered: true, chief: "Chief" });
+    ).resolves.toEqual({
+      ok: true,
+      requestId: "req-1",
+      delivered: true,
+      chief: "Chief",
+      to: "Chief",
+    });
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -266,7 +806,7 @@ describe("resolve_chief_request (0028)", () => {
     const ctx = {
       deps: {
         prisma: {
-          chiefRequest: {
+          workRequest: {
             findFirst: async () => ({ id: "req-1", summary: "Need a tool", status: "pending", teamId: "team-1", kind: "permission", requestedByBotId: "lead-1" }),
             update,
           },

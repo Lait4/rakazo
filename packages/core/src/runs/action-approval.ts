@@ -54,6 +54,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "list_files",
   "user_computer_list",
   "list_fleet",
+  "export_team",
   "list_secrets",
   "message_user",
   "purchase_status",
@@ -106,6 +107,7 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "claim_email_address",
   "respond_agent_connection",
   "set_child_instructions",
+  "grant_action",
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;

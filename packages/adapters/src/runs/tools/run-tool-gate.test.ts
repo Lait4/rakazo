@@ -200,6 +200,134 @@ describe("gateToolCall: typing into a page after outside content, in Auto", () =
   });
 });
 
+describe("gateToolCall: reserved actions need an owner grant", () => {
+  function reservedGate(options: {
+    name?: string;
+    args?: Record<string, unknown>;
+    route?: { connectorId: string; connectionId: string; resourceId: string; toolName: string };
+    grant?: unknown;
+    bot?: Record<string, unknown>;
+  }) {
+    const name = options.name ?? "paid_request";
+    const args = options.args ?? { note: "reserved check" };
+    const executionId = JSON.stringify(["pi-tool", "main", `reserved-${name}`]);
+    const request: ToolRequest = {
+      name,
+      args,
+      executionId,
+      connectorCall: { tool: name, args, executionId, route: options.route },
+      effectRequest: args,
+      resolvedTool: undefined,
+      catalogRemapped: false,
+      nextApprovedTool: undefined,
+      approvedEffectKey: undefined,
+      replayEffectToolName: name,
+      fleetSummary: undefined,
+      heldForApproval: false,
+      settingsChange: false,
+      ignoresAllowRules: false,
+      purchase: undefined,
+      cardUse: undefined,
+      loginUse: undefined,
+    };
+    const ctx = {
+      deps: {
+        prisma: {
+          grant: {
+            findFirst: async () => options.grant ?? null,
+            findMany: async () => (options.grant ? [options.grant] : []),
+          },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Helper", ...options.bot },
+      thread: { id: "thread-1" },
+      context: { signal: new AbortController().signal },
+      source: { ownerStartedRun: true },
+      tools: { connector: new Map(), connectedPlugins: [] },
+      state: {
+        tainted: false,
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        loadApprovalRules: async () => [],
+        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: false }),
+      },
+    };
+    return gateToolCall(ctx as never, request, undefined).then(
+      (outcome) => outcome,
+      (error: Error) => error.message,
+    );
+  }
+
+  it("refuses a reserved built-in action with no grant", async () => {
+    const outcome = await reservedGate({});
+    expect(outcome).toMatchObject({
+      result: { error: expect.stringContaining("reserved to Yahia") },
+    });
+  });
+
+  it("refuses a connector action named as spending even before its card", async () => {
+    const outcome = await reservedGate({
+      name: "gmail_charge_card",
+      route: {
+        connectorId: "google",
+        connectionId: "conn-1",
+        resourceId: "res-1",
+        toolName: "gmail_charge_card",
+      },
+    });
+    expect(JSON.stringify(outcome)).toContain("reserved");
+  });
+
+  it("lets a call with an active owner grant reach the approval card", async () => {
+    expect(
+      await reservedGate({
+        grant: { id: "grant-1", action: "money", source: "owner" },
+      }),
+    ).toBe("asks the user");
+  });
+
+  it("refuses a grant whose scope names a different target", async () => {
+    const outcome = await reservedGate({
+      grant: { id: "grant-1", action: "money", source: "owner", scope: "site-a.example.com" },
+      args: { note: "buy on site-b.example.com" },
+    });
+    expect(JSON.stringify(outcome)).toContain("reserved to Yahia");
+  });
+
+  it("accepts a grant whose scope is named by the call", async () => {
+    expect(
+      await reservedGate({
+        grant: { id: "grant-1", action: "money", source: "owner", scope: "site-a.example.com" },
+        args: { note: "buy on site-a.example.com" },
+      }),
+    ).toBe("asks the user");
+  });
+
+  it("keeps a lasting spawn in the hiring chain while hiring is enforced", async () => {
+    const previous = process.env.RAKAZO_HIRING_MODE;
+    process.env.RAKAZO_HIRING_MODE = "enforce";
+    try {
+      const outcome = await reservedGate({ name: "spawn_bot", args: { name: "Worker" } });
+      expect(JSON.stringify(outcome)).toContain("hiring chain");
+    } finally {
+      if (previous === undefined) delete process.env.RAKAZO_HIRING_MODE;
+      else process.env.RAKAZO_HIRING_MODE = previous;
+    }
+  });
+
+  it("reserves the chief's own instruction rewrite behind a core-rules grant", async () => {
+    const outcome = await reservedGate({
+      name: "update_bot",
+      args: { instructions: "New constitution text" },
+      bot: { isChief: true },
+    });
+    expect(JSON.stringify(outcome)).toContain("reserved to Yahia");
+  });
+});
+
 describe("gateToolCall: the role ceiling before approvals", () => {
   let dir: string;
   let previousMode: string | undefined;

@@ -1,4 +1,5 @@
 import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import { reservedActionForCall } from "@rakazo/contracts";
 import {
   approvalModeFromPreference,
   approvalRuleLabel,
@@ -128,9 +129,49 @@ export type ToolHandlers = Record<string, ToolHandler>;
 function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean {
   return (
     bot.isChief &&
-    (toolName === "set_child_instructions" || toolName === "set_child_bot_model")
+    (toolName === "set_child_instructions" ||
+      toolName === "set_child_bot_model" ||
+      toolName === "assign_bot_to_team")
   );
 }
+
+/**
+ * A grant may be limited to a target (bot id, site, file, ticket). The call must carry that
+ * target; a grant for one site is not a grant for every site. Scope is free text, so the check
+ * is deliberately coarse and fails closed: a call that names none of the scope's words is refused.
+ */
+function grantScopeMatches(
+  scope: string | null | undefined,
+  parts: { toolNames: readonly string[]; args: unknown; route?: { toolName?: string | null; url?: string | null } },
+): boolean {
+  const needle = (scope ?? "").trim().toLowerCase();
+  if (!needle) return true;
+  const haystack = [
+    JSON.stringify(parts.args ?? {}),
+    ...parts.toolNames,
+    parts.route?.toolName ?? "",
+    parts.route?.url ?? "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (haystack.includes(needle)) return true;
+  const words = needle.split(/[^a-z0-9@:./_-]+/).filter((word) => word.length >= 4);
+  return words.length > 0 && words.some((word) => haystack.includes(word));
+}
+
+/** Workers and specialists run on time-boxed leases; the chief and a lead are permanent. */
+const LEASE_BOUND_ROLES: ReadonlySet<string> = new Set([
+  "worker",
+  "researcher",
+  "builder",
+  "monitor",
+  "auditor",
+]);
+
+/** A host shell, a file write and a lasting spawn can do anything, so they do not inherit the
+ * owner's trust in a run the owner did not start. An owner-started turn stays seamless; a spawn,
+ * ticket, bot message or webhook run asks first, like any other consequential call. */
+const SENSITIVE_BUILTIN_TOOLS: ReadonlySet<string> = new Set(["shell", "write_file", "spawn_bot"]);
 
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
 
@@ -167,10 +208,30 @@ export async function gateToolCall(
   // Our change (0002): role ceiling, checked before the approval engine runs. A batch
   // declares its actions up front, so the whole declared plan is checked, not just the
   // outer tool name. Audit records what would happen; enforce refuses with a reason.
+  // One role derivation feeds the ceiling and the lease: an explicit YAML mapping wins, then
+  // the bot's own appointment flags, then the role on its latest live lease. Without this a
+  // hired worker would be "unmapped" and refused for everything in enforce mode.
   const rolePolicy = getRolePolicy();
+  const roleChecksOn = rolePolicy.mode !== "off" || leaseEnforced();
+  let effectiveRole: string | undefined = rolePolicy.bots[ctx.bot.id];
+  if (roleChecksOn) {
+    if (!effectiveRole && ctx.bot.isChief) effectiveRole = "chief";
+    if (!effectiveRole && ctx.bot.isTeamLead) effectiveRole = "lead";
+    if (!effectiveRole) {
+      const leases = ctx.deps.prisma.roleLease;
+      if (leases) {
+        const lease = await leases.findFirst({
+          where: { botId: ctx.bot.id, spaceId: run.spaceId, expiresAt: { gt: new Date() } },
+          orderBy: { expiresAt: "desc" },
+          select: { role: true },
+        });
+        effectiveRole = lease?.role.trim().toLowerCase() || undefined;
+      }
+    }
+  }
   if (rolePolicy.mode !== "off") {
     const roleDenied = [...new Set([name, ...approvalToolNames])]
-      .map((toolName) => roleGate({ botId: ctx.bot.id, tool: toolName }, rolePolicy))
+      .map((toolName) => roleGate({ botId: ctx.bot.id, tool: toolName, role: effectiveRole }, rolePolicy))
       .find((decision) => decision.denied);
     if (roleDenied) {
       if (rolePolicy.mode === "audit") {
@@ -197,15 +258,82 @@ export async function gateToolCall(
   }
 
   // Our change (0014): a role ceiling says what may run; a lease says whether it still may
-  // run now. Both are checked before the approval engine. Expired means refused.
-  const leasedRole = rolePolicy.bots[ctx.bot.id];
-  if (leaseEnforced() && leasedRole) {
+  // run now. Both are checked before the approval engine. Expired means refused. The chief
+  // and a team lead hold permanent appointments, so they are not lease-bound.
+  if (leaseEnforced() && effectiveRole && LEASE_BOUND_ROLES.has(effectiveRole)) {
     const lease = await checkRoleLease(ctx.deps.prisma, {
       botId: ctx.bot.id,
-      role: leasedRole,
+      role: effectiveRole,
     });
     if (lease.error)
       return { result: refusal("lease_expired", lease.error) };
+  }
+
+  // Our change (0031): while hiring is enforced, a lasting bot has one door. spawn_bot would
+  // skip the lead's request, the team binding, the role lease, and the requested tool list, so
+  // the gate refuses it instead of trusting the written hint. approve_hire spawns internally.
+  if (name === "spawn_bot" && (process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce") {
+    await auditToolCall(ctx, name, "denied", { reason: "hire_chain" });
+    return {
+      result: refusal(
+        "spawn_requires_hire_chain",
+        "Creating a lasting bot goes through the team hiring chain: a team lead files request_hire and the chief approves it with approve_hire. Don't spawn one directly.",
+      ),
+    };
+  }
+
+  // A reserved action stays Yahia's decision even when the rest of the gate would allow it.
+  // The owner's standing grant is checked here, before any approval card or auto-review can run.
+  const reservedAction = reservedActionForCall({
+    builtinNames: [name, ...approvalToolNames],
+    connectorActions: viaConnector
+      ? [approvalName, connectorCall.route?.toolName ?? ""]
+      : [],
+  });
+  // The chief's own instructions are the company's core rules. update_bot on itself is the
+  // write path for them, so it maps to the same reserved key: the chief may draft, but only an
+  // owner-signed grant lets the rewrite run. Every other bot edits its own instructions freely.
+  const chiefRewritesOwnRules =
+    ctx.bot.isChief &&
+    name === "update_bot" &&
+    (args.bot_id === undefined || args.bot_id === ctx.bot.id) &&
+    typeof args.instructions === "string";
+  const reservedCheck = reservedAction ?? (chiefRewritesOwnRules ? "core_rules" : null);
+  // The generated client always has this delegate; older test doubles do not. Only a double
+  // can take the branch below, so a real deployment never skips the owner-grant check.
+  const grantDelegate = ctx.deps.prisma.grant;
+  if (reservedCheck && grantDelegate) {
+    const grants = await grantDelegate.findMany({
+      where: {
+        spaceId: run.spaceId,
+        action: reservedCheck,
+        source: "owner",
+        granteeBotId: ctx.bot.id,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    });
+    const grant = grants.find((candidate) =>
+      grantScopeMatches(candidate.scope, {
+        toolNames: [name, ...approvalToolNames],
+        args,
+        route: connectorCall.route,
+      }),
+    );
+    if (!grant) {
+      await auditToolCall(ctx, name, "denied", {
+        reason: "reserved_action",
+        action: reservedCheck,
+      });
+      return {
+        result: refusal(
+          "reserved_action_needs_owner_grant",
+          `${name} is reserved to Yahia. Ask for an owner grant first; don't retry another way.`,
+        ),
+      };
+    }
   }
 
   // Search and load return a list or a schema. They never call the connector.
@@ -367,6 +495,7 @@ export async function gateToolCall(
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
+    (SENSITIVE_BUILTIN_TOOLS.has(name) && !ctx.source.ownerStartedRun) ||
     (!catalogControlRead &&
       approvalToolNames.some(
         (toolName) =>

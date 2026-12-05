@@ -94,6 +94,25 @@ const BUILTIN_REASON_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 const FLEET_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 
+/**
+ * Chief governance: owner grants, team charters and the learning loop. They follow the same
+ * fleet-management switch as other organization tools, so a plain bot's tool list stays small.
+ */
+const GOVERNANCE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "grant_action",
+  "set_team_charter",
+  "read_team_charter",
+  "record_owner_observation",
+  "propose_playbook",
+  "start_improvement_experiment",
+  "verify_claim",
+  "conclude_experiment",
+  "list_learning_state",
+  "agenda_add",
+  "agenda_list",
+  "agenda_update",
+]);
+
 export const FLEET_WRITE_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_WRITE_TOOL_NAMES);
 
 /**
@@ -112,18 +131,64 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "message_agent",
   "generate_image",
   "generate_video",
+  // A ticket run works one ticket; changing the organization or the company's rules is a
+  // decision for a turn with a person in it, never a side effect of a background sweep.
+  "grant_action",
+  "request_hire",
+  "approve_hire",
+  "create_team",
+  "assign_bot_to_team",
+  "assign_work",
+  "request_to_chief",
+  "request_to_lead",
+  "resolve_chief_request",
+  "resolve_team_request",
+  "close_request",
+  "set_team_charter",
+  "read_team_charter",
+  "record_owner_observation",
+  "propose_playbook",
+  "start_improvement_experiment",
+  "verify_claim",
+  "conclude_experiment",
+  "list_learning_state",
+  "agenda_add",
+  "agenda_list",
+  "agenda_update",
+  "set_computer_access",
+  "review_work",
 ]);
 
 /** Delegation stays one level deep; account settings and direct replies remain the parent's. */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "spawn_bot",
+  "export_team",
+  "import_team",
   "request_hire",
   "approve_hire",
   "create_team",
+  "assign_bot_to_team",
   "request_to_chief",
+  "request_to_lead",
+  "assign_work",
   "list_chief_requests",
+  "list_team_requests",
   "resolve_chief_request",
+  "resolve_team_request",
+  "close_request",
+  "grant_action",
+  "set_team_charter",
+  "read_team_charter",
+  "record_owner_observation",
+  "propose_playbook",
+  "start_improvement_experiment",
+  "verify_claim",
+  "conclude_experiment",
+  "list_learning_state",
+  "agenda_add",
+  "agenda_list",
+  "agenda_update",
   "set_computer_access",
   "list_bot_capabilities",
   "review_work",
@@ -245,6 +310,9 @@ export function selectBuiltinToolsForRun(options: {
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       // A run nobody is watching is offered them too; its writes wait for the owner's approval.
       (!FLEET_TOOL_NAMES_SET.has(tool.name) ||
+        (Boolean(options.fleetManagement) &&
+          (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
+      (!GOVERNANCE_TOOL_NAMES.has(tool.name) ||
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&

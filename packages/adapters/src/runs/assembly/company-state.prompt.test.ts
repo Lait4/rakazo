@@ -19,6 +19,8 @@ const empty: CompanyStateData = {
   pendingRequests: [],
   failedRuns: [],
   spending: { limit: null, spent: null, period: null },
+  agenda: { open: 0, due: 0, items: [] },
+  learning: { observations: 0, activeRules: [], runningExperiments: [], invalidatedRules: 0 },
 };
 
 describe("company state (0024)", () => {
@@ -46,6 +48,12 @@ describe("company state (0024)", () => {
       pendingRequests: [{ kind: "budget", summary: "Need more tokens", from: "scout" }],
       failedRuns: [{ bot: "worker", error: "model timeout" }],
       spending: { limit: "$10.00", spent: "$4.00", period: "a month" },
+      learning: {
+        observations: 3,
+        activeRules: ["Answer with one checked source"],
+        runningExperiments: ["Shorter daily brief"],
+        invalidatedRules: 1,
+      },
     };
     const text = formatCompanyState(data, NOW);
     expect(text).toContain("<company_state>");
@@ -57,6 +65,10 @@ describe("company state (0024)", () => {
     expect(text).toContain("[budget] Need more tokens (from scout)");
     expect(text).toContain("worker: model timeout");
     expect(text).toContain("$4.00 of $10.00");
+    expect(text).toContain("3 active owner observations");
+    expect(text).toContain("Answer with one checked source");
+    expect(text).toContain("Running improvement experiments: Shorter daily brief");
+    expect(text).toContain("1 invalidated rules kept as evidence");
     expect(text).toContain("</company_state>");
   });
 

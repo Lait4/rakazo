@@ -40,6 +40,7 @@ import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import { chiefPulse } from "./chief-pulse.js";
 
 /** A routine run stopped by a transient model error gets one more try this much later. */
 const ROUTINE_RETRY_DELAY_MS = 12 * 60_000;
@@ -194,6 +195,32 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   if (!bot?.thread) return;
   const targetThreadId = await routineGroupThreadId(deps.prisma, routine, bot.id);
   const thread = targetThreadId ? { id: targetThreadId } : bot.thread;
+  // A chief pulse is a gate, not a schedule: without news it spends no turn and says nothing.
+  let pulseDigestText = "";
+  if (routine.pulse) {
+    const gate = await chiefPulse(deps.prisma, {
+      spaceId: routine.spaceId,
+      botId: routine.botId,
+      threadId: thread.id,
+      since:
+        routine.pulseAt ?? routine.lastRunAt ?? new Date(scheduledAt.getTime() - 3 * 60 * 60_000),
+    });
+    if (!gate.wake) {
+      const quietNext = nextScheduledRunAt(routine, scheduledAt);
+      const quieted = await deps.prisma.routine.updateMany({
+        where: { id: routine.id, active: true, nextRunAt: scheduledAt },
+        data: {
+          pulseAt: new Date(),
+          nextRunAt: quietNext,
+          ...(quietNext ? {} : { active: false }),
+        },
+      });
+      if (quieted.count && quietNext)
+        await deps.jobs.enqueue(routineWakeupJob(routine.id, quietNext));
+      return;
+    }
+    pulseDigestText = gate.digest;
+  }
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =
     routine.watch == null
@@ -233,6 +260,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       },
       data: {
         lastRunAt: new Date(),
+        ...(routine.pulse ? { pulseAt: new Date() } : {}),
         nextRunAt,
         ...(nextRunAt || lastRunBeforeEnd ? {} : { active: false }),
         ...(watchTick?.run ? { watchState: watchTick.state } : {}),
@@ -250,6 +278,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     if (!current) return null;
     const routinePrompt =
       expandSkillReferencesInPrompt(current.prompt, skillRecords) +
+      pulseDigestText +
       (watchTick?.run ? watchTick.note : "");
     const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
     const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;

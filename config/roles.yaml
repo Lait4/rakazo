@@ -1,7 +1,9 @@
 # سقف الأدوار — ملحقنا 0002، المنقّح في 0005 و0027.
 # لا شيء هنا يعمل إلا بعد ضبط RAKAZO_ROLES_MODE=audit أو enforce.
 # audit: يسجّل ما كان سيُرفض دون منعه. enforce: يمنعه فعليًا.
-# الوضع المفعّل عند النشر: audit (أسبوع قياس قبل المنع).
+# الوضع المفعّل عند النشر: enforce، بعد توحيد الدور بين التعيين والبوابة.
+# غير المربوط صراحةً يُشتق دوره من تعيينه: الرئيس chief، وقائد الفريق lead،
+# والباقي من عقد الإيجار الساري؛ ومن لا دور له يُرفض (default: deny).
 #
 # الدور سقف منع فقط: allow وdeny. الموافقات تبقى في محرك الموافقة الواحد،
 # والمال يبقى في سقف الصرف الواحد. لا نكرّر أيًا منهما هنا حتى لا ننشئ مسارًا ثانيًا.
@@ -15,6 +17,13 @@ roles:
   chief:
     # Everything the runtime offers. The deny list is empty on purpose: a ceiling that
     # re-decides money or publishing would be a second path for the same decision.
+    allow:
+      - "*"
+    deny: []
+
+  lead:
+    # A team lead runs its own team: it may use every tool the runtime offers. Reserved
+    # decisions (money, publishing, deletion, signing, core rules) stay with owner grants.
     allow:
       - "*"
     deny: []
@@ -79,5 +88,3 @@ roles:
 # وفي وضع audit لا يُمنع غير المربوط.
 bots:
   CHIEF_BOT_ID: chief
-  RESEARCH_BOT_ID: worker
-  SCOUT_BOT_ID: worker

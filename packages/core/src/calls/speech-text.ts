@@ -306,6 +306,7 @@ export function narrateTool(toolName: string): string | null {
     [/^spawn_bot$/, "creating a bot"],
     [/^create_space$/, "creating a space"],
     [/^list_fleet$/, "checking your bots"],
+    [/^export_team$/, "writing the team file"],
     [/^create_group$/, "creating a group"],
     [/^update_group$/, "updating a group"],
     [/^organize_bot$/, "organizing the sidebar"],

@@ -33,6 +33,12 @@
 | 0024 | الرئيس مالك النظام: حالة الشركة، الدستور، مدقق مستقل، صلاحية، قناة رؤساء الفرق | ٣ — تعديل ملفات + migration + إعداد + تعليمات بوت | `company-state.prompt.*` · `ticket-tools.*` · `run-tools-hire.ts` · `role-policy.ts` · `config/roles.yaml` · `config/chief-constitution.md` · `migrations/20270101000400_*` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
 | 0025 | الرئيس وحده يمنح الكمبيوترات والمعلومات والقدرات | ٣ — ملفات جديدة + تعديل ملفات + تعليمات بوت | `run-tools-computers.*` · `builtin-fleet.tool-definition.ts` · `company-state.prompt.*` · `config/chief-constitution.md` · `docs/our-changes/0025-*` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
 | 0026 | نماذج مجانية إضافية من أوب كود (Google) | ٢ — إعداد في قاعدة النظام + توثيق | `docs/our-changes/0026-free-models.md` | مُطبَّق ومُختبَر حيًا | 2026-11-29 |
+| 0027 | نبضة الرئيس: استيقاظ على الأحداث كل ١٥ دقيقة بلا نداء نموذج | ٣ — تعديل ملفات + إعداد | `chief-pulse.*` · `apps/worker/src/index.ts` · `docs/our-changes/0027-chief-pulse.md` | مُطبَّق ومُختبَر حيًا | 2026-12-01 |
+| 0028 | أجندة الرئيس: جدول بنود بسبب استيقاظ رابع | ٣ — تعديل ملفات + migration | `chief_agenda_items` · `agenda-tools.ts` · `company-state.prompt.ts` · `docs/our-changes/0028-chief-agenda.md` | مُطبَّق ومُختبَر حيًا | 2026-12-01 |
+| 0029 | سقف الفرق والعمال (span of control) | ٣ — كود + إعداد | `span-limits.ts` · `run-tools-hire.ts` · `docker-compose.local.yml` · `docs/our-changes/0029-span-of-control.md` | مُطبَّق ومُختبَر حيًا | 2026-12-02 |
+
+| 0030 | تحقق حيّ من بطاقة القرار الستة + ربط مزوّد TokenRouter | ٢ — إعداد | `bots/update` · `docker-compose.local.yml` · `.env` · `docs/our-changes/0030-decision-card-live.md` | مُطبَّق ومُختبَر حيًا | 2026-12-02 |
+| 0031 | الفريق كملف واحد: `export_team` + `import_team` | ٣ — أداتان جديدتان | `packages/adapters/src/tools/team-blueprint.*` · `run-tools-fleet.ts` · `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `action-approval.ts` · `run-tool-selection.ts` | مُختبَر | 2026-12-03 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 

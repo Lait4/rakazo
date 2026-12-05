@@ -37,6 +37,12 @@ import {
   updateFleetGroup,
   updateOwnBotFromTool,
 } from "../../tools/fleet-tools.js";
+import {
+  blueprintFileName,
+  renderTeamBlueprint,
+  type BlueprintMember,
+} from "../../tools/team-blueprint.js";
+import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR,
@@ -151,8 +157,111 @@ async function commitOwnInstructions(
   return { ok: true };
 }
 
+/**
+ * Writes a team out as one file the owner can keep or hand to another Space.
+ * Exporting reads: it creates no bot, changes nothing, and leaves threads and secrets behind.
+ */
+async function exportTeam(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot } = ctx;
+  const { args, effectKey } = call;
+  const argText = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+  const wantedId = argText(args.team_id) ?? argText(args.teamId);
+  const wantedName = argText(args.team_name) ?? argText(args.teamName);
+  if (!bot.isChief && !bot.isTeamLead)
+    return call.finish({ error: "Only the chief or a team lead can export a team." });
+  // A lead holds one team and may not read another team's instructions through this door.
+  if (!bot.isChief && !bot.teamId)
+    return call.finish({ error: "You lead no team, so there is nothing to export." });
+  const teamId = bot.isChief ? wantedId : bot.teamId;
+  if (!bot.isChief && wantedId && wantedId !== bot.teamId)
+    return call.finish({ error: "A team lead can export only its own team." });
+  const team = await deps.prisma.team.findFirst({
+    where: {
+      spaceId: run.spaceId,
+      userId: run.userId,
+      archivedAt: null,
+      ...(teamId ? { id: teamId } : wantedName ? { name: wantedName } : {}),
+    },
+    select: { id: true, name: true, charter: true },
+  });
+  if (!team)
+    return call.finish({
+      error: teamId || wantedName ? "No such team in this space." : "Name the team to export.",
+      hint: bot.isChief ? "Pass team_id or team_name; create_team returned both." : undefined,
+    });
+  if (!bot.isChief && wantedName && wantedName !== team.name)
+    return call.finish({ error: "A team lead can export only its own team." });
+
+  const members = await deps.prisma.bot.findMany({
+    where: { spaceId: run.spaceId, userId: run.userId, teamId: team.id, archivedAt: null },
+    select: { name: true, description: true, instructions: true, isTeamLead: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const toMember = (member: (typeof members)[number]): BlueprintMember => ({
+    name: member.name,
+    description: member.description ?? "",
+    instructions: member.instructions ?? "",
+  });
+  const leadMember = members.find((member) => member.isTeamLead);
+  const workers = members.filter((member) => !member.isTeamLead).map(toMember);
+  const file = renderTeamBlueprint(
+    {
+      format: "rakazo-team/v1",
+      name: team.name,
+      charter: team.charter ?? null,
+      lead: leadMember ? toMember(leadMember) : null,
+      workers,
+    },
+    { exportedAt: new Date().toISOString().slice(0, 10) },
+  );
+  if (!deps.artifacts) return call.finish({ error: "This deployment stores no files." });
+  const filePath = blueprintFileName(team.name);
+  let attached;
+  try {
+    attached = await attachWorkspaceFileToThread(
+      {
+        prisma: deps.prisma,
+        artifacts: deps.artifacts,
+        maxUploadSizeBytes: deps.maxUploadSizeBytes,
+        events: deps.events,
+      },
+      {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: bot.id,
+        runId: run.id,
+        filePath,
+        bytes: new TextEncoder().encode(file),
+        operationId: effectKey,
+        description: `Team blueprint: ${team.name}`,
+      },
+    );
+  } catch (error) {
+    return call.finish({
+      error: `The blueprint could not be attached: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+  try {
+    await publishMessage(deps, run, "bot", [attached.block]);
+  } catch (error) {
+    getLogger().error("team blueprint attachment message", error);
+  }
+  return call.finish({
+    ok: true,
+    team: team.name,
+    // Deliberately not a path: the file lives in this chat, not on this bot's computer, and a
+    // path here once made the chief look for it on its own disk and report the export as lost.
+    attachedAs: `${team.name}.md`,
+    where: "the attachment in this chat. There is no copy on this bot's computer.",
+    lead: leadMember?.name ?? null,
+    workers: workers.map((worker) => worker.name),
+    note: "Importing it elsewhere starts the same team, not a copy of its history.",
+  });
+}
+
 /** This bot's own settings, Spaces and the bots this bot manages. */
 export const fleetTools: ToolHandlers = {
+  export_team: exportTeam,
   async create_space(ctx, call) {
     const { deps, run, bot } = ctx;
     const { args } = call;

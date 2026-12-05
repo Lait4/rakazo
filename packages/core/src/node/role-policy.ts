@@ -37,7 +37,7 @@ export type RolePolicy = {
   error?: string;
 };
 
-export type RoleGateInput = { botId: string; tool: string };
+export type RoleGateInput = { botId: string; tool: string; role?: string };
 
 export type RoleDecision = {
   denied: boolean;
@@ -159,7 +159,7 @@ export function roleGate(input: RoleGateInput, policy: RolePolicy = getRolePolic
     role: undefined as string | undefined,
   };
   if (policy.mode === "off") return { ...base, denied: false, reason: "disabled" };
-  const role = policy.bots[input.botId];
+  const role = input.role ?? policy.bots[input.botId];
   if (!role) return { ...base, denied: policy.default === "deny", reason: "unmapped-bot" };
   const def = policy.roles[role];
   base.role = role;

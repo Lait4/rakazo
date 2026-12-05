@@ -36,6 +36,8 @@ import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
 import { fleetTools } from "./run-tools-fleet.js";
 import { hireTools } from "./run-tools-hire.js";
+import { agendaTools } from "./run-tools-agenda.js";
+import { learningTools } from "./run-tools-learning.js";
 import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-integrations.js";
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
@@ -84,6 +86,8 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
   ...Object.entries(hireTools),
+  ...Object.entries(learningTools),
+  ...Object.entries(agendaTools),
   ...Object.entries(chiefComputerTools),
   ["user_computer_list", userComputerList],
   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
