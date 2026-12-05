@@ -7,8 +7,8 @@ import {
   FEEDBACK_DESCRIPTION_MAX_LENGTH,
   FEEDBACK_KINDS,
   MemoryScopeSchema,
-  ReplyModeSchema,
   RESERVED_ACTIONS,
+  ReplyModeSchema,
   TEAM_CHAT_RULES_MAX_LENGTH,
   ThinkingLevelSchema,
 } from "@rakazo/contracts";
@@ -42,6 +42,37 @@ const fleetGroupTargetProperties = {
 
 /** Skill, helper, bot, group, preference and feedback tools. */
 export const fleetTools: ConnectorTool[] = [
+  {
+    name: "lab_decide",
+    description:
+      "The chief decides one proposal package by its hash: accept it frozen, reject it with a reason, or ask the lab for another round and name the missing evidence. It cannot change a number, a method or an evidence hash; a package nobody decided before its deadline expires and the work stops. A critical section of a package is sealed with its hash, and any edit to it refuses the package whole.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        package_hash: {
+          type: "string",
+          description: "The sha256 of the package, as the lab filed it.",
+        },
+        decision: {
+          type: "string",
+          enum: ["accept", "reject", "another_round"],
+          description: "Accept frozen, refuse with a reason, or ask for one more lab round.",
+        },
+        reason: {
+          type: "string",
+          maxLength: 2000,
+          description: "What the decision rests on. Required for every decision.",
+        },
+        missing_evidence: {
+          type: "string",
+          maxLength: 2000,
+          description: "For another_round only: the evidence the lab must produce.",
+        },
+      },
+      required: ["package_hash", "decision"],
+    },
+  },
+
   {
     name: "skill_read",
     description:
@@ -96,7 +127,10 @@ export const fleetTools: ConnectorTool[] = [
         body: { type: "string" },
         content: { type: "string", description: "Optional full replacement SKILL.md." },
         lesson: { type: "string", description: "Short lesson from checked work." },
-        evidence: { type: "string", description: "Required with lesson: link, file or test result." },
+        evidence: {
+          type: "string",
+          description: "Required with lesson: link, file or test result.",
+        },
       },
     },
   },
@@ -281,11 +315,18 @@ export const fleetTools: ConnectorTool[] = [
           description: "What kind of decision you need from your lead.",
         },
         summary: { type: "string", minLength: 1, maxLength: 300, description: "One-line request." },
-        details: { type: "string", maxLength: 4000, description: "Why, and what you already tried." },
+        details: {
+          type: "string",
+          maxLength: 4000,
+          description: "Why, and what you already tried.",
+        },
         inputs: { type: "string", description: "What you know: links, ids, files." },
         unknowns: { type: "string", description: "What you cannot find out alone." },
         acceptance: { type: "string", description: "How you will know the answer is enough." },
-        parent_request_id: { type: "string", description: "Continue a request you sent or received." },
+        parent_request_id: {
+          type: "string",
+          description: "Continue a request you sent or received.",
+        },
         contradicts_request_id: {
           type: "string",
           description: "Marks an earlier request invalid.",
@@ -304,9 +345,18 @@ export const fleetTools: ConnectorTool[] = [
         bot_id: { type: "string", description: "The lead or worker who will do the work." },
         summary: { type: "string", minLength: 1, maxLength: 300, description: "One-line goal." },
         details: { type: "string", maxLength: 4000, description: "Context and constraints." },
-        inputs: { type: "string", description: "What has already been gathered: links, ids, files." },
-        acceptance: { type: "string", description: "What must be true before this counts as done." },
-        parent_request_id: { type: "string", description: "Continue a request you sent or received." },
+        inputs: {
+          type: "string",
+          description: "What has already been gathered: links, ids, files.",
+        },
+        acceptance: {
+          type: "string",
+          description: "What must be true before this counts as done.",
+        },
+        parent_request_id: {
+          type: "string",
+          description: "Continue a request you sent or received.",
+        },
         contradicts_request_id: {
           type: "string",
           description: "Marks an earlier request invalid.",
@@ -472,11 +522,30 @@ export const fleetTools: ConnectorTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", minLength: 3, maxLength: 200, description: "One line the owner would understand." },
+        title: {
+          type: "string",
+          minLength: 3,
+          maxLength: 200,
+          description: "One line the owner would understand.",
+        },
         why: { type: "string", maxLength: 1000, description: "What happens if it is left alone." },
-        source: { type: "string", maxLength: 500, description: "How you found it: a message, a file, a run, a request." },
-        impact: { type: "integer", minimum: 1, maximum: 5, description: "1–5, ordering only. Defaults to 3." },
-        cost: { type: "integer", minimum: 1, maximum: 5, description: "1–5, ordering only. Defaults to 3." },
+        source: {
+          type: "string",
+          maxLength: 500,
+          description: "How you found it: a message, a file, a run, a request.",
+        },
+        impact: {
+          type: "integer",
+          minimum: 1,
+          maximum: 5,
+          description: "1–5, ordering only. Defaults to 3.",
+        },
+        cost: {
+          type: "integer",
+          minimum: 1,
+          maximum: 5,
+          description: "1–5, ordering only. Defaults to 3.",
+        },
         reopen_at: {
           type: "string",
           description: "ISO time to be woken about it. Omit and it never wakes you.",
@@ -492,7 +561,11 @@ export const fleetTools: ConnectorTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        status: { type: "string", enum: ["open", "done", "dropped", "all"], description: "Defaults to open." },
+        status: {
+          type: "string",
+          enum: ["open", "done", "dropped", "all"],
+          description: "Defaults to open.",
+        },
       },
     },
   },
@@ -505,8 +578,15 @@ export const fleetTools: ConnectorTool[] = [
       properties: {
         id: { type: "string", description: "Agenda item id." },
         status: { type: "string", enum: ["open", "done", "dropped"] },
-        note: { type: "string", maxLength: 2000, description: "What happened, with a link, file, or result." },
-        reopen_at: { type: "string", description: "ISO time to look again, or empty to stop waking." },
+        note: {
+          type: "string",
+          maxLength: 2000,
+          description: "What happened, with a link, file, or result.",
+        },
+        reopen_at: {
+          type: "string",
+          description: "ISO time to look again, or empty to stop waking.",
+        },
       },
       required: ["id"],
     },
@@ -518,8 +598,18 @@ export const fleetTools: ConnectorTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        fact: { type: "string", minLength: 10, maxLength: 1000, description: "What was learned about the owner." },
-        evidence: { type: "string", minLength: 3, maxLength: 2000, description: "Checkable source, id, file or result." },
+        fact: {
+          type: "string",
+          minLength: 10,
+          maxLength: 1000,
+          description: "What was learned about the owner.",
+        },
+        evidence: {
+          type: "string",
+          minLength: 3,
+          maxLength: 2000,
+          description: "Checkable source, id, file or result.",
+        },
         contradicts: { type: "string", description: "Observation id this one replaces, if any." },
         confidence: { type: "integer", minimum: 1, maximum: 5, description: "1–5. Defaults to 1." },
       },
@@ -533,9 +623,19 @@ export const fleetTools: ConnectorTool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        rule: { type: "string", minLength: 10, maxLength: 1000, description: "The standing rule to try." },
+        rule: {
+          type: "string",
+          minLength: 10,
+          maxLength: 1000,
+          description: "The standing rule to try.",
+        },
         why: { type: "string", maxLength: 1000, description: "Why this rule helps the owner." },
-        evidence: { type: "string", minLength: 3, maxLength: 2000, description: "What can be checked now." },
+        evidence: {
+          type: "string",
+          minLength: 3,
+          maxLength: 2000,
+          description: "What can be checked now.",
+        },
         observation_id: { type: "string", description: "Owner observation this rule is based on." },
         experiment_id: { type: "string", description: "Experiment this rule is based on." },
         confidence: { type: "integer", minimum: 1, maximum: 5, description: "1–5. Defaults to 1." },
@@ -555,7 +655,10 @@ export const fleetTools: ConnectorTool[] = [
         baseline: { type: "string", minLength: 3, maxLength: 1000 },
         target: { type: "string", minLength: 3, maxLength: 1000 },
         acceptance: { type: "string", minLength: 10, maxLength: 1000 },
-        playbook_entry_id: { type: "string", description: "Existing trial rule this experiment tests." },
+        playbook_entry_id: {
+          type: "string",
+          description: "Existing trial rule this experiment tests.",
+        },
       },
       required: ["hypothesis", "change", "baseline", "target", "acceptance"],
     },

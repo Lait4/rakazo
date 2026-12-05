@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
@@ -46,6 +46,13 @@ vi.mock("../../bots/group-post.js", () => ({
   findPostableGroup: mocks.findPostableGroup,
   postToGroup: mocks.postToGroup,
 }));
+const audit = vi.hoisted(() => ({
+  recordAuditEvent: vi.fn(async (..._args: unknown[]) => undefined),
+}));
+vi.mock("@rakazo/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/db")>()),
+  recordAuditEvent: audit.recordAuditEvent,
+}));
 vi.mock("./run-tools-files.js", () => ({
   readWorkspaceFile: mocks.readWorkspaceFile,
   saveWorkspaceFile: mocks.saveWorkspaceFile,
@@ -63,11 +70,11 @@ function callWith(name: string, args: Record<string, unknown>) {
   } as unknown as ToolCall;
 }
 
-function context(servoComputerId: string) {
+function context(servoComputerId: string, bots?: unknown[]) {
   const listFiles = vi.fn(async (_computer: unknown, path: string) =>
     path === "bots/bot-coder" ? [{ path: "bots/bot-coder/site", kind: "directory" }] : [],
   );
-  const findMany = vi.fn(async (..._args: unknown[]) => [
+  const defaultBots = [
     {
       id: "bot-coder",
       name: "Coder",
@@ -82,7 +89,8 @@ function context(servoComputerId: string) {
       computerSwitching: false,
       thread: { id: "thread-servo" },
     },
-  ]);
+  ];
+  const findMany = vi.fn(async (..._args: unknown[]) => bots ?? defaultBots);
   const ctx = {
     deps: { prisma: { bot: { findMany } }, sandbox: { listFiles } },
     run: { id: "run-1", spaceId: "space-1", userId: "user-1", threadId: "thread-1" },
@@ -442,5 +450,102 @@ describe("posting into a group from outside it", () => {
     ).resolves.toEqual({ error: "you are not a member of that group. Nothing was posted." });
     expect(mocks.readWorkspaceFile).not.toHaveBeenCalled();
     expect(mocks.postToGroup).not.toHaveBeenCalled();
+  });
+});
+
+describe("the chain between bots", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.unstubAllEnvs());
+
+  const orgBots = (senderTeam: string | null, senderLead: boolean) => [
+    {
+      id: "bot-coder",
+      name: "Coder",
+      computerId: "computer-team",
+      computerSwitching: false,
+      isChief: false,
+      isTeamLead: senderLead,
+      teamId: senderTeam,
+      thread: { id: "thread-coder" },
+    },
+    {
+      id: "bot-chief",
+      name: "Chief",
+      computerId: null,
+      computerSwitching: false,
+      isChief: true,
+      isTeamLead: false,
+      teamId: null,
+      thread: { id: "thread-chief" },
+    },
+  ];
+
+  function orgContext(team: string | null, lead: boolean) {
+    const built = context("computer-team", orgBots(team, lead));
+    (built.ctx as unknown as { bot: Record<string, unknown> }).bot = {
+      id: "bot-coder",
+      name: "Coder",
+      computerId: "computer-team",
+      computerSwitching: false,
+      isChief: false,
+      isTeamLead: lead,
+      teamId: team,
+    };
+    return built;
+  }
+
+  it("stops a worker that addresses the chief and records the refusal", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const { ctx } = orgContext("team-a", false);
+    await expect(
+      messagingTools.message_bot!(
+        ctx,
+        callWith("message_bot", { bot_id: "bot-chief", message: "hello chief" }),
+      ),
+    ).resolves.toEqual({
+      error:
+        "The chief is reached through your team lead. Use request_to_lead; the lead passes it on as one signed package. Nothing was sent.",
+    });
+    expect(mocks.messageBot).not.toHaveBeenCalled();
+    expect(audit.recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "message.refused",
+        outcome: "denied",
+        metadata: expect.objectContaining({ code: "worker_to_chief", tool: "message_bot" }),
+      }),
+    );
+  });
+
+  it("records but still delivers in audit mode", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "audit");
+    const { ctx } = orgContext("team-a", false);
+    await messagingTools.message_bot!(
+      ctx,
+      callWith("message_bot", { bot_id: "bot-chief", message: "hello chief" }),
+    );
+    expect(mocks.messageBot).toHaveBeenCalled();
+    expect(audit.recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "message.would_refuse" }),
+    );
+  });
+
+  it("delivers as before when the rule is off", async () => {
+    const { ctx } = orgContext("team-a", false);
+    await messagingTools.message_bot!(
+      ctx,
+      callWith("message_bot", { bot_id: "bot-chief", message: "hello chief" }),
+    );
+    expect(mocks.messageBot).toHaveBeenCalled();
+    expect(audit.recordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("lets a lead reach the chief", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const { ctx } = orgContext("team-a", true);
+    await messagingTools.message_bot!(
+      ctx,
+      callWith("message_bot", { bot_id: "bot-chief", message: "report" }),
+    );
+    expect(mocks.messageBot).toHaveBeenCalled();
   });
 });

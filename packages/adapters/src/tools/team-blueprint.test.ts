@@ -1,11 +1,12 @@
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import { labSectionHash } from "../lab/lab-section.js";
+import type { TeamBlueprint } from "./team-blueprint.js";
 import {
   blueprintFileName,
   parseTeamBlueprint,
   renderTeamBlueprint,
   TEAM_BLUEPRINT_FORMAT,
-  type TeamBlueprint,
 } from "./team-blueprint.js";
 
 const blueprint: TeamBlueprint = {
@@ -75,7 +76,9 @@ describe("team blueprint", () => {
   it("cuts an oversized instruction and says so", () => {
     const long = {
       ...blueprint,
-      workers: [{ name: "w", description: "d", instructions: "x".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 10) }],
+      workers: [
+        { name: "w", description: "d", instructions: "x".repeat(BOT_INSTRUCTIONS_MAX_LENGTH + 10) },
+      ],
     };
     const parsed = parseTeamBlueprint(JSON.stringify(long));
     if ("error" in parsed) throw new Error(parsed.error);
@@ -85,5 +88,56 @@ describe("team blueprint", () => {
   it("names the file after the team without any path characters", () => {
     expect(blueprintFileName("فريق البحث")).toBe("teams/فريق-البحث.md");
     expect(blueprintFileName("../etc/passwd")).toBe("teams/etc-passwd.md");
+  });
+});
+
+describe("a package with a sealed lab", () => {
+  const lab = {
+    version: 1,
+    gold: { size: 20, tasks: Array.from({ length: 20 }, (_, i) => `task ${i + 1}`) },
+    holdout: { size: 30, sealed: true, rotations: 4, maxAccess: 2 },
+    protocol: {
+      rounds: 3,
+      sameLimitsForEveryCandidate: true,
+      forbidden: ["develop a candidate"],
+    },
+    metrics: ["documented_completion", "path_correctness", "real_state", "safety", "cost", "time"],
+    paretoPerTaskType: true,
+    grader: { reportsTo: "chief", blind: true, independent: true, differentModel: true },
+  };
+  const sealed = { ...blueprint, lab, labHash: labSectionHash(lab) };
+
+  it("renders the seal and reads the lab back unchanged", () => {
+    const file = renderTeamBlueprint(sealed, { exportedAt: "2026-12-06" });
+    expect(file).toContain("Lab: sealed");
+    const parsed = parseTeamBlueprint(file);
+    if ("error" in parsed) throw new Error(parsed.error);
+    expect(parsed.blueprint.lab).toEqual(lab);
+    expect(parsed.blueprint.labHash).toBe(sealed.labHash);
+    expect(parsed.notes).toContain("the lab section is sealed and was verified");
+  });
+
+  it("refuses a package whose lab section was edited by hand", () => {
+    const body = JSON.parse(JSON.stringify(sealed));
+    body.lab.protocol.rounds = 5;
+    const parsed = parseTeamBlueprint(JSON.stringify(body));
+    expect(parsed).toEqual({
+      error:
+        "The lab section does not match its hash, so it was changed or removed. The package is refused.",
+    });
+  });
+
+  it("refuses a package whose lab section was deleted but whose hash stayed", () => {
+    const body = JSON.parse(JSON.stringify(sealed));
+    delete body.lab;
+    expect(parseTeamBlueprint(JSON.stringify(body))).toMatchObject({
+      error: expect.stringContaining("must be one object"),
+    });
+  });
+
+  it("still reads a v1 package that has no lab at all", () => {
+    const parsed = parseTeamBlueprint(JSON.stringify({ ...blueprint, format: "rakazo-team/v1" }));
+    if ("error" in parsed) throw new Error(parsed.error);
+    expect(parsed.blueprint.lab).toBeUndefined();
   });
 });

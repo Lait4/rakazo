@@ -1405,6 +1405,29 @@ model Bot {
 
 /// A team is a group of bots with one lead. The chief appoints the lead;
 /// the lead requests workers, and only the chief appoints them.
+/// Our change (0033): a proposal package waiting for the chief's decision. The hash is what is
+/// accepted; a decision never carries a number, a method or an evidence hash of its own.
+model LabPackage {
+  id               String    @id @default(cuid())
+  spaceId          String
+  teamId           String
+  packageHash      String
+  labHash          String
+  proposedByBotId  String?
+  /// pending | accepted | rejected | another_round | expired
+  status           String    @default("pending")
+  decidedByBotId   String?
+  decisionReason   String?
+  missingEvidence  String?
+  expiresAt        DateTime?
+  decidedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@unique([spaceId, packageHash])
+  @@index([spaceId, status])
+  @@map("lab_packages")
+}
+
 model Team {
   id              String    @id @default(cuid())
   spaceId         String
@@ -1414,6 +1437,10 @@ model Team {
   name            String
   /// The team's durable purpose, boundaries, evidence standard and how it serves the owner.
   charter         String?
+  /// Our change (0033): the sealed lab section that grades this team's proposals, and its hash.
+  /// Written only by import_team; no tool edits or clears it, so a lead cannot rewrite the grader.
+  labJson         String?
+  labHash         String?
   leadBotId       String?   @unique
   createdByBotId  String?
   createdAt       DateTime  @default(now())

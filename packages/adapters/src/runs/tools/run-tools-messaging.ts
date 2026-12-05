@@ -7,6 +7,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
+import { recordAuditEvent } from "@rakazo/db";
 import {
   connectAgent,
   messageConnectedAgent,
@@ -20,6 +21,7 @@ import {
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { hierarchyMode, routeVerdict } from "../../messaging/message-hierarchy.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { checkAgentBudget } from "../agent-budget.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -55,11 +57,13 @@ async function prepareSentFiles(
   ctx: RunContext,
   call: ToolCall,
   recipient: { botId?: string; name?: string; groupId?: string },
+  /** The address already resolved for the route check, so one message reads the list once. */
+  addressed?: Awaited<ReturnType<typeof findRecipient>>,
 ): Promise<{ error: string } | SentFiles> {
   const paths = filePaths(call);
   if ("error" in paths) return paths;
   if (!paths.length) return { files: [], sharedPaths: [] };
-  const target = await findRecipient(ctx, recipient);
+  const target = addressed ?? (await findRecipient(ctx, recipient));
   if (!target) {
     if (recipient.groupId) return { error: "no bot found with that id or name. Nothing was sent." };
     const candidates = await ctx.deps.prisma.bot.findMany({
@@ -147,10 +151,63 @@ async function findRecipient(
       archivedAt: null,
       ...(recipient.groupId ? { groupMembers: { some: { groupId: recipient.groupId } } } : {}),
     },
-    select: { id: true, name: true, computerId: true, computerSwitching: true },
+    select: {
+      id: true,
+      name: true,
+      computerId: true,
+      computerSwitching: true,
+      isChief: true,
+      isTeamLead: true,
+      teamId: true,
+    },
   });
   const target = resolveBotAddress(candidates, recipient);
   return target && target.id !== bot.id ? target : undefined;
+}
+
+/**
+ * The chain as a check before delivery: the worker speaks inside its team and up through its
+ * lead, the lead to the chief, the chief to leads. A refusal is always recorded; `enforce`
+ * mode also stops it, and `audit` mode delivers it so the rule can be watched before it bites.
+ */
+async function routeRefusal(
+  ctx: RunContext,
+  target: {
+    id: string;
+    name: string;
+    isChief: boolean;
+    isTeamLead: boolean;
+    teamId: string | null;
+  },
+  tool: string,
+): Promise<string | undefined> {
+  const verdict = routeVerdict(
+    {
+      id: ctx.bot.id,
+      isChief: ctx.bot.isChief,
+      isTeamLead: ctx.bot.isTeamLead,
+      teamId: ctx.bot.teamId,
+    },
+    {
+      id: target.id,
+      isChief: target.isChief,
+      isTeamLead: target.isTeamLead,
+      teamId: target.teamId,
+    },
+  );
+  if (verdict.allowed) return undefined;
+  await recordAuditEvent({
+    action: verdict.blocked ? "message.refused" : "message.would_refuse",
+    actor: { type: "bot", id: ctx.bot.id, label: ctx.bot.name },
+    spaceId: ctx.run.spaceId,
+    userId: ctx.run.userId,
+    runId: ctx.runId,
+    threadId: ctx.thread.id,
+    target: { type: "bot", id: target.id, label: target.name },
+    outcome: "denied",
+    metadata: { tool, code: verdict.code, mode: verdict.blocked ? "enforce" : "audit" },
+  });
+  return verdict.blocked ? `${verdict.reason} Nothing was sent.` : undefined;
 }
 
 /** Paths on the shared computer, checked to exist, as any bot on it can address them. */
@@ -343,10 +400,27 @@ export const messagingTools: ToolHandlers = {
     const { args, effectKey } = call;
     const invalid = messageError(ctx, args.message);
     if (invalid) return call.finish({ error: invalid });
-    const stored = await prepareSentFiles(ctx, call, {
-      botId: args.bot_id ? String(args.bot_id) : undefined,
-      name: args.confirm_name ? String(args.confirm_name) : undefined,
-    });
+    // Off is the stock behavior, so the address is not even read: the message path stays as it was.
+    const addressed =
+      hierarchyMode() === "off"
+        ? undefined
+        : await findRecipient(ctx, {
+            botId: args.bot_id ? String(args.bot_id) : undefined,
+            name: args.confirm_name ? String(args.confirm_name) : undefined,
+          });
+    if (addressed) {
+      const refused = await routeRefusal(ctx, addressed, "message_bot");
+      if (refused) return call.finish({ error: refused });
+    }
+    const stored = await prepareSentFiles(
+      ctx,
+      call,
+      {
+        botId: args.bot_id ? String(args.bot_id) : undefined,
+        name: args.confirm_name ? String(args.confirm_name) : undefined,
+      },
+      addressed,
+    );
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
@@ -426,11 +500,28 @@ export const messagingTools: ToolHandlers = {
     if (!groupId) return call.finish({ error: "group_id is required outside a group chat" });
     const invalid = messageError(ctx, args.message);
     if (invalid) return call.finish({ error: invalid });
-    const stored = await prepareSentFiles(ctx, call, {
-      botId: args.bot_id ? String(args.bot_id) : undefined,
-      name: args.confirm_name ? String(args.confirm_name) : undefined,
-      groupId,
-    });
+    const addressed =
+      hierarchyMode() === "off"
+        ? undefined
+        : await findRecipient(ctx, {
+            botId: args.bot_id ? String(args.bot_id) : undefined,
+            name: args.confirm_name ? String(args.confirm_name) : undefined,
+            groupId,
+          });
+    if (addressed) {
+      const refused = await routeRefusal(ctx, addressed, "handoff_to_bot");
+      if (refused) return call.finish({ error: refused });
+    }
+    const stored = await prepareSentFiles(
+      ctx,
+      call,
+      {
+        botId: args.bot_id ? String(args.bot_id) : undefined,
+        name: args.confirm_name ? String(args.confirm_name) : undefined,
+        groupId,
+      },
+      addressed,
+    );
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });

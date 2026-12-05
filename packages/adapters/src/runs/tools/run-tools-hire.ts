@@ -248,6 +248,11 @@ async function importTeam(ctx: RunContext, call: ToolCall) {
       name: blueprint.name,
       charter: blueprint.charter,
       createdByBotId: bot.id,
+      // The lab travels with the package and is stored sealed. No tool edits it afterwards, so
+      // the team cannot rewrite what grades its proposals.
+      ...(blueprint.lab === undefined
+        ? {}
+        : { labJson: JSON.stringify(blueprint.lab), labHash: blueprint.labHash ?? null }),
     },
     select: { id: true, name: true },
   });

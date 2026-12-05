@@ -9,13 +9,17 @@
  * instructions. What stays behind: threads, memory, runs, files and secrets. A blueprint is a
  * way to start the same team somewhere else, not a backup of it.
  */
+
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
 } from "@rakazo/contracts";
+import { verifyLabSection } from "../lab/lab-section.js";
 
-export const TEAM_BLUEPRINT_FORMAT = "rakazo-team/v1";
+export const TEAM_BLUEPRINT_FORMAT = "rakazo-team/v2";
+/** The shape before the sealed lab section; still read, never written. */
+export const TEAM_BLUEPRINT_FORMAT_V1 = "rakazo-team/v1";
 export const TEAM_BLUEPRINT_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export const TEAM_NAME_MAX_LENGTH = 120;
 
@@ -26,11 +30,18 @@ export type BlueprintMember = {
 };
 
 export type TeamBlueprint = {
-  format: typeof TEAM_BLUEPRINT_FORMAT;
+  format: string;
   name: string;
   charter: string | null;
   lead: BlueprintMember | null;
   workers: BlueprintMember[];
+  /**
+   * The lab that grades this team's proposals, and the hash sealing it. A blueprint without a lab
+   * starts a team with no lab: proposals then have nowhere independent to be measured, which is
+   * a shape the chief must not use to accept anything.
+   */
+  lab?: unknown;
+  labHash?: string;
 };
 
 export type RenderMeta = {
@@ -71,6 +82,7 @@ export function renderTeamBlueprint(blueprint: TeamBlueprint, meta: RenderMeta):
     ...(meta.spaceName ? [`- From Space: ${meta.spaceName}`] : []),
     `- Lead: ${blueprint.lead ? blueprint.lead.name : "_none_"}`,
     `- Workers: ${blueprint.workers.length}`,
+    `- Lab: ${blueprint.lab ? `sealed (${String(blueprint.labHash).slice(0, 12)}…)` : "_none_"}`,
     "",
     "## Charter",
     "",
@@ -141,14 +153,17 @@ export function parseTeamBlueprint(
   try {
     raw = JSON.parse(body);
   } catch {
-    return { error: "The JSON block in this file does not parse. Re-export the team instead of editing it by hand." };
+    return {
+      error:
+        "The JSON block in this file does not parse. Re-export the team instead of editing it by hand.",
+    };
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return { error: "The JSON block is not one team object." };
   const record = raw as Record<string, unknown>;
-  if (record.format !== TEAM_BLUEPRINT_FORMAT)
+  if (record.format !== TEAM_BLUEPRINT_FORMAT && record.format !== TEAM_BLUEPRINT_FORMAT_V1)
     return {
-      error: `This file is not a ${TEAM_BLUEPRINT_FORMAT} blueprint (format: ${String(record.format ?? "missing")}).`,
+      error: `This file is not a team blueprint (format: ${String(record.format ?? "missing")}).`,
     };
 
   const name = cut(text(record.name), TEAM_NAME_MAX_LENGTH);
@@ -175,6 +190,18 @@ export function parseTeamBlueprint(
     workers.push(parsed);
   }
 
+  // The lab section is verified before the team is built: a package with a lab that does not
+  // match its hash is refused whole, so nothing from it is created.
+  let lab: unknown;
+  let labHash: string | undefined;
+  if (record.lab !== undefined || record.labHash !== undefined) {
+    const sealed = verifyLabSection(record.lab, record.labHash);
+    if ("error" in sealed) return { error: sealed.error };
+    lab = sealed.lab;
+    labHash = sealed.hash;
+    notes.push("the lab section is sealed and was verified");
+  }
+
   const seen = new Set<string>();
   for (const member of [...(lead ? [lead] : []), ...workers]) {
     const key = member.name.toLowerCase();
@@ -190,6 +217,7 @@ export function parseTeamBlueprint(
       charter: charterCut.value || null,
       lead,
       workers,
+      ...(lab === undefined ? {} : { lab, labHash }),
     },
     notes,
   };

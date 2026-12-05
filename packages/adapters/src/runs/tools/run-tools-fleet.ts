@@ -27,6 +27,10 @@ import {
   ignoredFieldsNote,
   parseBotSettingsPatch,
 } from "../../bots/update-bot-patch.js";
+import type { LabDecisionDeps } from "../../lab/lab-decision.js";
+import { decideLabPackage, decisionArgsError } from "../../lab/lab-decision.js";
+import { labSectionHash } from "../../lab/lab-section.js";
+import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import {
   createChildRoutine,
   createFleetGroup,
@@ -37,12 +41,12 @@ import {
   updateFleetGroup,
   updateOwnBotFromTool,
 } from "../../tools/fleet-tools.js";
+import type { BlueprintMember } from "../../tools/team-blueprint.js";
 import {
   blueprintFileName,
   renderTeamBlueprint,
-  type BlueprintMember,
+  TEAM_BLUEPRINT_FORMAT,
 } from "../../tools/team-blueprint.js";
-import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {
   OWN_INSTRUCTIONS_BASELINE_UNKNOWN_ERROR,
@@ -164,7 +168,8 @@ async function commitOwnInstructions(
 async function exportTeam(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot } = ctx;
   const { args, effectKey } = call;
-  const argText = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+  const argText = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : undefined;
   const wantedId = argText(args.team_id) ?? argText(args.teamId);
   const wantedName = argText(args.team_name) ?? argText(args.teamName);
   if (!bot.isChief && !bot.isTeamLead)
@@ -182,7 +187,7 @@ async function exportTeam(ctx: RunContext, call: ToolCall) {
       archivedAt: null,
       ...(teamId ? { id: teamId } : wantedName ? { name: wantedName } : {}),
     },
-    select: { id: true, name: true, charter: true },
+    select: { id: true, name: true, charter: true, labJson: true, labHash: true },
   });
   if (!team)
     return call.finish({
@@ -204,19 +209,36 @@ async function exportTeam(ctx: RunContext, call: ToolCall) {
   });
   const leadMember = members.find((member) => member.isTeamLead);
   const workers = members.filter((member) => !member.isTeamLead).map(toMember);
+  // The sealed lab goes back out with the team, so the same package elsewhere is graded by the
+  // same rules. A stored block that no longer matches its hash is exported as text with a note
+  // instead of being passed off as sealed.
+  let lab: unknown;
+  let labHash: string | undefined;
+  if (team.labJson) {
+    try {
+      const parsed = JSON.parse(team.labJson) as unknown;
+      if (team.labHash && labSectionHash(parsed) === team.labHash) {
+        lab = parsed;
+        labHash = team.labHash;
+      }
+    } catch {
+      // A block that does not parse is left out; the header then says the team has no lab.
+    }
+  }
   const file = renderTeamBlueprint(
     {
-      format: "rakazo-team/v1",
+      format: TEAM_BLUEPRINT_FORMAT,
       name: team.name,
       charter: team.charter ?? null,
       lead: leadMember ? toMember(leadMember) : null,
       workers,
+      ...(lab === undefined ? {} : { lab, labHash }),
     },
     { exportedAt: new Date().toISOString().slice(0, 10) },
   );
   if (!deps.artifacts) return call.finish({ error: "This deployment stores no files." });
   const filePath = blueprintFileName(team.name);
-  let attached;
+  let attached: Awaited<ReturnType<typeof attachWorkspaceFileToThread>> | undefined;
   try {
     attached = await attachWorkspaceFileToThread(
       {
@@ -259,8 +281,31 @@ async function exportTeam(ctx: RunContext, call: ToolCall) {
   });
 }
 
+/** The chief's one decision per proposal package, taken on the hash it was filed under. */
+async function decideLab(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot, thread } = ctx;
+  const { args } = call;
+  const extra = decisionArgsError(args);
+  if (extra) return call.finish({ error: extra });
+  const packageHash = String(args.package_hash ?? args.packageHash ?? "").trim();
+  if (!packageHash) return call.finish({ error: "package_hash is required." });
+  const result = await decideLabPackage(deps as unknown as LabDecisionDeps, {
+    spaceId: run.spaceId,
+    packageHash,
+    actor: { id: bot.id, isChief: bot.isChief },
+    decision: String(args.decision ?? ""),
+    reason: args.reason === undefined ? undefined : String(args.reason),
+    missingEvidence:
+      args.missing_evidence === undefined ? undefined : String(args.missing_evidence),
+    runId: run.id,
+    threadId: thread.id,
+  });
+  return call.finish(result);
+}
+
 /** This bot's own settings, Spaces and the bots this bot manages. */
 export const fleetTools: ToolHandlers = {
+  lab_decide: decideLab,
   export_team: exportTeam,
   async create_space(ctx, call) {
     const { deps, run, bot } = ctx;
