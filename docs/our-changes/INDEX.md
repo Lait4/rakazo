@@ -39,7 +39,7 @@
 
 | 0030 | تحقق حيّ من بطاقة القرار الستة + ربط مزوّد TokenRouter | ٢ — إعداد | `bots/update` · `docker-compose.local.yml` · `.env` · `docs/our-changes/0030-decision-card-live.md` | مُطبَّق ومُختبَر حيًا | 2026-12-02 |
 | 0031 | الفريق كملف واحد: `export_team` + `import_team` | ٣ — أداتان جديدتان | `packages/adapters/src/tools/team-blueprint.*` · `run-tools-fleet.ts` · `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `action-approval.ts` · `run-tool-selection.ts` | مُختبَر | 2026-12-03 |
-| 0032 | دمج تحديثات المطوّرين (٧١٣ commit) مع تعديلاتنا | ٤ — دمج | ملفات `origin/main` + إصلاحات حل التعارض | مُختبَر محليًا · غير منشور | 2026-12-05 |
+| 0032 | دمج تحديثات المطوّرين (٧١٣ commit) مع تعديلاتنا | ٤ — دمج | ملفات `origin/main` + إصلاحات حل التعارض | مُطبَّق ومُختبَر حيًا | 2026-12-05 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
