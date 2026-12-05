@@ -84,8 +84,9 @@ describe("built-in tool bridge", () => {
     // index lists show_products.
     // Point 3-5 add owner grants, team charters and the learning loop to the deferred set;
     // find_tool names them all, so the name index grew. Keep the ceiling just above that set.
-    // export_team adds one deferred name and its short description to that index.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(39_400);
+    // export_team adds one deferred name and its short description to that index; review_work
+    // adds its ticket-review description. Keep the ceiling just above the described set.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_500);
 
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([

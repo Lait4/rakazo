@@ -3,7 +3,7 @@ import {
   TICKET_DESCRIPTION_MAX_LENGTH,
   TICKET_TITLE_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TOOL_RESULT_TEXT_LIMIT } from "../runtime/pi/pi-runtime-limits.js";
 import {
   assessEvidence,
@@ -64,6 +64,11 @@ function ticket(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+// An evidence-mode stub must not leak into a later test that closes a ticket.
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("ticket tools", () => {
   it("lists tickets strictly within the space and board", async () => {
@@ -322,6 +327,13 @@ describe("ticket tools", () => {
 
 function mutationDeps(initial = ticket()) {
   let current = initial;
+  // The review gate reads the latest verdict from the database, so a review written
+  // through this fake must be visible to the next read, as it is in production.
+  let latestReview: Record<string, unknown> | null = null;
+  const recordReview = async ({ data }: { data: Record<string, unknown> }) => {
+    latestReview = { id: "review-1", ...data };
+    return latestReview;
+  };
   const changes = vi.fn(async (_change: { wakeAssignee: boolean }) => {});
   const tx = {
     board: { update: vi.fn(async () => ({ nextNumber: 2 })) },
@@ -347,11 +359,8 @@ function mutationDeps(initial = ticket()) {
       })),
     },
     ticketReview: {
-      findFirst: vi.fn(async (): Promise<unknown> => null),
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: "review-1",
-        ...data,
-      })),
+      findFirst: vi.fn(async (): Promise<unknown> => latestReview),
+      create: vi.fn(recordReview),
     },
     $queryRaw: vi.fn(async () => []),
   };
@@ -362,10 +371,7 @@ function mutationDeps(initial = ticket()) {
     ticketComment: { findMany: vi.fn(async () => []) },
     ticketReview: {
       findMany: vi.fn(async () => []),
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: "review-1",
-        ...data,
-      })),
+      create: vi.fn(recordReview),
     },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
   };

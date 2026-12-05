@@ -54,6 +54,7 @@ export const RememberInputSchema = z.object({
             .string({ error: "supersede needs content, the new fact." })
             .min(1, "supersede needs content, the new fact.")
             .describe("The new fact that replaces the old one; the old fact is kept as OBSOLETE."),
+          until: memoryEntryUntil,
         }),
         z.object({ action: z.literal("remove"), old_text: memoryEntryOldText("remove") }),
       ]),

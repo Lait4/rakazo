@@ -92,7 +92,9 @@ export function editMemory(
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
-  const fact = unescapePromptData(operation.action === "remove" ? "" : operation.content)
+  const fact = unescapePromptData(
+    operation.action === "remove" ? "" : (operation.content ?? ""),
+  )
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {

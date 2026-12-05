@@ -441,6 +441,8 @@ describe("gateToolCall: the role ceiling before approvals", () => {
       warn.mockRestore();
     }
   });
+});
+
 describe("MCP resume explicit approval", () => {
   beforeEach(() => {
     plans.length = 0;
