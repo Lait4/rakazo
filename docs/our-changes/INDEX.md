@@ -40,7 +40,7 @@
 | 0030 | تحقق حيّ من بطاقة القرار الستة + ربط مزوّد TokenRouter | ٢ — إعداد | `bots/update` · `docker-compose.local.yml` · `.env` · `docs/our-changes/0030-decision-card-live.md` | مُطبَّق ومُختبَر حيًا | 2026-12-02 |
 | 0031 | الفريق كملف واحد: `export_team` + `import_team` | ٣ — أداتان جديدتان | `packages/adapters/src/tools/team-blueprint.*` · `run-tools-fleet.ts` · `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `action-approval.ts` · `run-tool-selection.ts` | مُختبَر | 2026-12-03 |
 | 0032 | دمج تحديثات المطوّرين (٧١٣ commit) مع تعديلاتنا | ٤ — دمج | ملفات `origin/main` + إصلاحات حل التعارض | مُطبَّق ومُختبَر حيًا | 2026-12-05 |
-| 0033 | سلسلة الكلام المرفوضة تقنيًا + المختبر المقفل في حزمة الفريق + قرار الرئيس بالبصمة | ٣ — تعديل ملفات + ملفات جديدة + هجرتان | `messaging/message-hierarchy.*` · `lab/lab-section.*` · `lab/lab-decision.*` · `run-tools-messaging.ts` · `team-blueprint.ts` · `run-tools-fleet.ts` · `run-tools-hire.ts` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُختبَر (لم يُنشر بعد) | 2026-12-06 |
+| 0033 | سلسلة الكلام المرفوضة تقنيًا + المختبر المقفل في حزمة الفريق + قرار الرئيس بالبصمة | ٣ — تعديل ملفات + ملفات جديدة + هجرتان | `messaging/message-hierarchy.*` · `lab/lab-section.*` · `lab/lab-decision.*` · `run-tools-messaging.ts` · `team-blueprint.ts` · `run-tools-fleet.ts` · `run-tools-hire.ts` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُطبَّق ومُختبَر حيًا | 2026-12-06 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 
