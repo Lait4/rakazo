@@ -41,6 +41,7 @@
 | 0031 | الفريق كملف واحد: `export_team` + `import_team` | ٣ — أداتان جديدتان | `packages/adapters/src/tools/team-blueprint.*` · `run-tools-fleet.ts` · `run-tools-hire.*` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `action-approval.ts` · `run-tool-selection.ts` | مُختبَر | 2026-12-03 |
 | 0032 | دمج تحديثات المطوّرين (٧١٣ commit) مع تعديلاتنا | ٤ — دمج | ملفات `origin/main` + إصلاحات حل التعارض | مُطبَّق ومُختبَر حيًا | 2026-12-05 |
 | 0033 | سلسلة الكلام المرفوضة تقنيًا + المختبر المقفل في حزمة الفريق + قرار الرئيس بالبصمة | ٣ — تعديل ملفات + ملفات جديدة + هجرتان | `messaging/message-hierarchy.*` · `lab/lab-section.*` · `lab/lab-decision.*` · `run-tools-messaging.ts` · `team-blueprint.ts` · `run-tools-fleet.ts` · `run-tools-hire.ts` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` · `schema.prisma` | مُطبَّق ومُختبَر حيًا | 2026-12-06 |
+| 0034 | وعي الرئيس بنظامه لحظة بلحظة: نموذج حيّ، توقّع، محاكاة، ومعايرة للنموذج نفسه | ٣ — تعديل ملفات + ملفات جديدة | `awareness/runtime-model.ts` · `awareness/runtime-awareness.ts` · `company-state.prompt.ts` · `run-assembly-context.ts` · `run-instructions.prompt.ts` · `run-tools-fleet.ts` · `builtin-fleet.tool-definition.ts` · `builtin-tools.ts` | مُطبَّق ومُختبَر (بلا تشغيل حيّ) | 2026-12-06 |
 
 **الحالات المستخدمة:** مُطبَّق · مُختبَر · مرفوض · متروك.
 

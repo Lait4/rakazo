@@ -1,6 +1,8 @@
+import { formatMinorAmount } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { spendingStatus } from "@rakazo/db";
-import { formatMinorAmount } from "@rakazo/core";
+import { forecastRuntime, formatForecast } from "../../awareness/runtime-awareness.js";
+import { formatRuntimeModel, loadRuntimeModel } from "../../awareness/runtime-model.js";
 
 /** How stale an open ticket has to be before the chief sees it as a problem. */
 const STALE_DAYS = 3;
@@ -76,72 +78,72 @@ export async function loadCompanyState(
     agendaDue,
     agendaItems,
   ] = await Promise.all([
-      prisma.team.findMany({
-        where: { spaceId, archivedAt: null },
-        select: { name: true, leadBotId: true, bots: { select: { id: true } } },
-        orderBy: { createdAt: "asc" },
-      }),
-      prisma.bot.findMany({
-        where: { spaceId, userId, archivedAt: null },
-        select: {
-          id: true,
-          name: true,
-          isChief: true,
-          isTeamLead: true,
-          teamId: true,
-          computer: { select: { scope: true } },
-        },
-      }),
-      prisma.ticket.findMany({
-        where: { spaceId, status: { notIn: ["done", "closed"] } },
-        select: { status: true, priority: true, updatedAt: true },
-      }),
-      prisma.ticket.count({ where: { spaceId, status: "done", evidence: null } }),
-      prisma.hireRequest.count({ where: { spaceId, status: "pending" } }),
-      prisma.workRequest.findMany({
-        where: { spaceId, status: "pending" },
-        orderBy: { createdAt: "desc" },
-        take: MAX_LISTED,
-        select: { kind: true, summary: true, requestedByBotId: true },
-      }),
-      prisma.run.findMany({
-        where: { spaceId, status: "failed", createdAt: { gte: failedSince } },
-        orderBy: { createdAt: "desc" },
-        take: MAX_LISTED,
-        select: { botId: true, error: true },
-      }),
-      spendingStatus(prisma, userId, now).catch(() => null),
-      prisma.ownerObservation.count({
-        where: { spaceId, status: "active" },
-      }),
-      prisma.playbookEntry.findMany({
-        // Only a rule that survived verification and a passing experiment is in force. A trial
-        // or merely verified rule is still being tested, so it must not read as the company's rule.
-        where: { spaceId, status: "active" },
-        orderBy: { updatedAt: "desc" },
-        take: MAX_LISTED,
-        select: { rule: true },
-      }),
-      prisma.improvementExperiment.findMany({
-        where: { spaceId, status: "running" },
-        orderBy: { startedAt: "desc" },
-        take: MAX_LISTED,
-        select: { hypothesis: true },
-      }),
-      prisma.playbookEntry.count({
-        where: { spaceId, status: "invalidated" },
-      }),
-      prisma.chiefAgendaItem.count({ where: { spaceId, botId, status: "open" } }),
-      prisma.chiefAgendaItem.count({
-        where: { spaceId, botId, status: "open", reopenAt: { not: null, lte: now } },
-      }),
-      prisma.chiefAgendaItem.findMany({
-        where: { spaceId, botId, status: "open" },
-        orderBy: [{ impact: "desc" }, { updatedAt: "asc" }],
-        take: MAX_LISTED,
-        select: { title: true, impact: true, cost: true, reopenAt: true },
-      }),
-    ]);
+    prisma.team.findMany({
+      where: { spaceId, archivedAt: null },
+      select: { name: true, leadBotId: true, bots: { select: { id: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.bot.findMany({
+      where: { spaceId, userId, archivedAt: null },
+      select: {
+        id: true,
+        name: true,
+        isChief: true,
+        isTeamLead: true,
+        teamId: true,
+        computer: { select: { scope: true } },
+      },
+    }),
+    prisma.ticket.findMany({
+      where: { spaceId, status: { notIn: ["done", "closed"] } },
+      select: { status: true, priority: true, updatedAt: true },
+    }),
+    prisma.ticket.count({ where: { spaceId, status: "done", evidence: null } }),
+    prisma.hireRequest.count({ where: { spaceId, status: "pending" } }),
+    prisma.workRequest.findMany({
+      where: { spaceId, status: "pending" },
+      orderBy: { createdAt: "desc" },
+      take: MAX_LISTED,
+      select: { kind: true, summary: true, requestedByBotId: true },
+    }),
+    prisma.run.findMany({
+      where: { spaceId, status: "failed", createdAt: { gte: failedSince } },
+      orderBy: { createdAt: "desc" },
+      take: MAX_LISTED,
+      select: { botId: true, error: true },
+    }),
+    spendingStatus(prisma, userId, now).catch(() => null),
+    prisma.ownerObservation.count({
+      where: { spaceId, status: "active" },
+    }),
+    prisma.playbookEntry.findMany({
+      // Only a rule that survived verification and a passing experiment is in force. A trial
+      // or merely verified rule is still being tested, so it must not read as the company's rule.
+      where: { spaceId, status: "active" },
+      orderBy: { updatedAt: "desc" },
+      take: MAX_LISTED,
+      select: { rule: true },
+    }),
+    prisma.improvementExperiment.findMany({
+      where: { spaceId, status: "running" },
+      orderBy: { startedAt: "desc" },
+      take: MAX_LISTED,
+      select: { hypothesis: true },
+    }),
+    prisma.playbookEntry.count({
+      where: { spaceId, status: "invalidated" },
+    }),
+    prisma.chiefAgendaItem.count({ where: { spaceId, botId, status: "open" } }),
+    prisma.chiefAgendaItem.count({
+      where: { spaceId, botId, status: "open", reopenAt: { not: null, lte: now } },
+    }),
+    prisma.chiefAgendaItem.findMany({
+      where: { spaceId, botId, status: "open" },
+      orderBy: [{ impact: "desc" }, { updatedAt: "asc" }],
+      take: MAX_LISTED,
+      select: { title: true, impact: true, cost: true, reopenAt: true },
+    }),
+  ]);
 
   const botName = new Map(bots.map((bot) => [bot.id, bot.name]));
   const byStatus: Record<string, number> = {};
@@ -268,4 +270,38 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
     `</company_state>`,
   ];
   return lines.join("\n");
+}
+
+/**
+ * The live picture, read at the start of a turn rather than remembered from the last one: what each
+ * bot is doing now, what the queues hold, what the tools did, and what the current rates point to.
+ * A failure to read it is reported as unobserved — the chief must never see a blank and read it as
+ * "everything is calm".
+ */
+export async function loadRuntimeBriefing(
+  prisma: PrismaClient,
+  input: {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    isChief: boolean;
+    teamId?: string | null;
+    now: Date;
+  },
+): Promise<string> {
+  try {
+    const model = await loadRuntimeModel(prisma, {
+      spaceId: input.spaceId,
+      userId: input.userId,
+      now: input.now,
+    });
+    const scoped =
+      !input.isChief && input.teamId
+        ? { ...model, bots: model.bots.filter((bot) => bot.team !== null) }
+        : model;
+    const forecast = forecastRuntime(model);
+    return [formatRuntimeModel(scoped), formatForecast(forecast)].join("\n");
+  } catch (error) {
+    return `<runtime_model>\nUnobserved: the live state could not be read this turn (${error instanceof Error ? error.message.slice(0, 120) : "unknown error"}). Treat every live fact as unknown until it is read again; do not assume it is calm.\n</runtime_model>`;
+  }
 }

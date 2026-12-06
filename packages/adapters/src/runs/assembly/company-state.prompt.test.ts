@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatCompanyState, type CompanyStateData } from "./company-state.prompt.js";
+import type { CompanyStateData } from "./company-state.prompt.js";
+import { formatCompanyState } from "./company-state.prompt.js";
 
 const NOW = new Date("2026-11-29T10:00:00.000Z");
 

@@ -35,7 +35,13 @@ function fakeDb(rows: Rows = {}) {
   };
 }
 
-const input = { spaceId: "space-1", botId: "chief-1", threadId: "thread-1", since: SINCE, now: NOW };
+const input = {
+  spaceId: "space-1",
+  botId: "chief-1",
+  threadId: "thread-1",
+  since: SINCE,
+  now: NOW,
+};
 
 describe("chiefPulse", () => {
   it("stays asleep on a quiet space and still reports the numbers", async () => {

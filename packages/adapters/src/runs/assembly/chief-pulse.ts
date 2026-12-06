@@ -1,5 +1,5 @@
-import type { PrismaClient } from "@rakazo/db";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
 
 /**
  * The chief's wake gate. A clock must not start work: it may only ask "did anything happen?".
@@ -56,58 +56,50 @@ export async function chiefPulse(
   const stuckBefore = new Date(now.getTime() - STUCK_RUN_AFTER_MS);
   const staleBefore = new Date(now.getTime() - STALE_TICKET_AFTER_MS);
 
-  const [
-    requests,
-    hires,
-    failed,
-    stuck,
-    openTickets,
-    staleTickets,
-    messages,
-    agendaDue,
-  ] = await Promise.all([
-    prisma.workRequest.count({
-      where: { spaceId: input.spaceId, toBotId: input.botId, status: "pending" },
-    }),
-    prisma.hireRequest.count({ where: { spaceId: input.spaceId, status: "pending" } }),
-    prisma.run.count({
-      where: { spaceId: input.spaceId, status: "failed", updatedAt: { gte: input.since } },
-    }),
-    prisma.run.count({
-      where: {
-        spaceId: input.spaceId,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
-        updatedAt: { lt: stuckBefore },
-      },
-    }),
-    prisma.ticket.count({
-      where: { spaceId: input.spaceId, status: { in: OPEN_TICKET_STATUSES } },
-    }),
-    prisma.ticket.count({
-      where: {
-        spaceId: input.spaceId,
-        status: { in: OPEN_TICKET_STATUSES },
-        updatedAt: { lt: staleBefore },
-      },
-    }),
-    prisma.message.count({
-      where: {
-        threadId: input.threadId,
-        createdAt: { gte: input.since },
-        OR: [{ botId: null }, { botId: { not: input.botId } }],
-      },
-    }),
-    // Only a time the chief chose wakes it. An open item with no `reopenAt` is its own standing
-    // note and must not start a turn every pulse.
-    prisma.chiefAgendaItem.count({
-      where: {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        status: "open",
-        reopenAt: { not: null, lte: now },
-      },
-    }),
-  ]);
+  const [requests, hires, failed, stuck, openTickets, staleTickets, messages, agendaDue] =
+    await Promise.all([
+      prisma.workRequest.count({
+        where: { spaceId: input.spaceId, toBotId: input.botId, status: "pending" },
+      }),
+      prisma.hireRequest.count({ where: { spaceId: input.spaceId, status: "pending" } }),
+      prisma.run.count({
+        where: { spaceId: input.spaceId, status: "failed", updatedAt: { gte: input.since } },
+      }),
+      prisma.run.count({
+        where: {
+          spaceId: input.spaceId,
+          status: { in: [...ACTIVE_RUN_STATUSES] },
+          updatedAt: { lt: stuckBefore },
+        },
+      }),
+      prisma.ticket.count({
+        where: { spaceId: input.spaceId, status: { in: OPEN_TICKET_STATUSES } },
+      }),
+      prisma.ticket.count({
+        where: {
+          spaceId: input.spaceId,
+          status: { in: OPEN_TICKET_STATUSES },
+          updatedAt: { lt: staleBefore },
+        },
+      }),
+      prisma.message.count({
+        where: {
+          threadId: input.threadId,
+          createdAt: { gte: input.since },
+          OR: [{ botId: null }, { botId: { not: input.botId } }],
+        },
+      }),
+      // Only a time the chief chose wakes it. An open item with no `reopenAt` is its own standing
+      // note and must not start a turn every pulse.
+      prisma.chiefAgendaItem.count({
+        where: {
+          spaceId: input.spaceId,
+          botId: input.botId,
+          status: "open",
+          reopenAt: { not: null, lte: now },
+        },
+      }),
+    ]);
 
   const counts: ChiefPulseCounts = {
     requests,

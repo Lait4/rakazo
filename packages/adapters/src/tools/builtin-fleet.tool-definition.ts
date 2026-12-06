@@ -43,6 +43,30 @@ const fleetGroupTargetProperties = {
 /** Skill, helper, bot, group, preference and feedback tools. */
 export const fleetTools: ConnectorTool[] = [
   {
+    name: "system_state",
+    description:
+      "Read the live system as it is now, not as a bot described it: each bot's state, the queues and their oldest item, today's cost against its cap, and what each tool did in the last day, plus what the current rates point to. Pass simulate to run a proposed change against these numbers before ordering it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        simulate: {
+          type: "object",
+          description: "Optional: try a change against the live numbers before ordering it.",
+          properties: {
+            kind: {
+              type: "string",
+              enum: ["add_team", "add_bot", "share_tool"],
+            },
+            team: { type: "string", description: "For add_bot: the team name." },
+            bots: { type: "number", description: "How many bots the change adds or shares with." },
+            tool: { type: "string", description: "For share_tool: the tool name." },
+          },
+          required: ["kind"],
+        },
+      },
+    },
+  },
+  {
     name: "lab_decide",
     description:
       "The chief decides one proposal package by its hash: accept it frozen, reject it with a reason, or ask the lab for another round and name the missing evidence. It cannot change a number, a method or an evidence hash; a package nobody decided before its deadline expires and the work stops. A critical section of a package is sealed with its hash, and any edit to it refuses the package whole.",

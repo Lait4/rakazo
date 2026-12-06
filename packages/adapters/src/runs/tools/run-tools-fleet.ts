@@ -14,6 +14,14 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+import type { Change } from "../../awareness/runtime-awareness.js";
+import {
+  forecastRuntime,
+  formatForecast,
+  formatSimulation,
+  simulateChange,
+} from "../../awareness/runtime-awareness.js";
+import { formatRuntimeModel, loadRuntimeModel } from "../../awareness/runtime-model.js";
 import { updateChildBot } from "../../bots/child-bot-settings.js";
 import { archiveSpawnedBot, spawnBot } from "../../bots/child-bots.js";
 import {
@@ -303,8 +311,34 @@ async function decideLab(ctx: RunContext, call: ToolCall) {
   return call.finish(result);
 }
 
+/** The live system now, and what a proposed change would do to these numbers. Read-only. */
+async function systemState(ctx: RunContext, call: ToolCall) {
+  const { deps, run } = ctx;
+  const model = await loadRuntimeModel(deps.prisma, {
+    spaceId: run.spaceId,
+    userId: run.userId,
+  });
+  const parts = [formatRuntimeModel(model), formatForecast(forecastRuntime(model))];
+  const raw = call.args.simulate as Record<string, unknown> | undefined;
+  if (raw && typeof raw === "object") {
+    const kind = String(raw.kind ?? "");
+    const bots = Number(raw.bots ?? 1);
+    if (kind !== "add_team" && kind !== "add_bot" && kind !== "share_tool")
+      return call.finish({ error: "simulate.kind must be add_team, add_bot or share_tool." });
+    const change: Change =
+      kind === "add_team"
+        ? { kind, name: String(raw.team ?? "new team"), bots: Number.isFinite(bots) ? bots : 1 }
+        : kind === "add_bot"
+          ? { kind, team: raw.team === undefined ? null : String(raw.team) }
+          : { kind, tool: String(raw.tool ?? ""), bots: Number.isFinite(bots) ? bots : 1 };
+    parts.push(formatSimulation(simulateChange(model, change)));
+  }
+  return call.finish({ state: parts.join("\n\n") });
+}
+
 /** This bot's own settings, Spaces and the bots this bot manages. */
 export const fleetTools: ToolHandlers = {
+  system_state: systemState,
   lab_decide: decideLab,
   export_team: exportTeam,
   async create_space(ctx, call) {

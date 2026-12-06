@@ -119,6 +119,7 @@ export const BUILTIN_TOOL_NAMES = [
   "resolve_team_request",
   "close_request",
   "lab_decide",
+  "system_state",
   "grant_action",
   "set_team_charter",
   "read_team_charter",
