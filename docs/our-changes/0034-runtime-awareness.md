@@ -56,3 +56,9 @@ $1.0000)، بوت فشل ٤ من ٦، أثر إضافة فرقة، رفض الت
 ## غير مُثبت
 لم أُجرِ تشغيلًا حيًا للرئيس بعد النشر، فلم أرَ البلوك مطبوعًا في موجّه حقيقي. المُثبت:
 الاختبارات، ووجود الشيفرة في الحزمة المنشورة. الناقص: لقطة من تشغيل فعلي.
+
+## Follow-up: what the coherence audit changed (`e017aed11`, `93c9c` image)
+
+- A lead's block matched bots by "has a team", so it listed every team. It now reads its own team's name and filters on that.
+- The wiring had no test. `loadRuntimeBriefing` takes an injectable loader and forecast now, and three tests hold it: the chief sees every bot, a lead sees only its team, and a failed read still prints `Unobserved: … do not assume it is calm.`
+- Live observation is still missing, and the reason is visible in the data: the chief's heartbeat is active and fires every 15 minutes, but `chiefPulse` only wakes the chief when there is new work, so no run was created since 3 December. A quiet tick spends nothing; that is by design, not a failure.
