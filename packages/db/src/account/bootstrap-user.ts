@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { getLogger } from "@rakazo/logging";
+import { ensureChiefOffice } from "../bots/chief-office.js";
 import type { PrismaClient } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 
@@ -114,5 +116,10 @@ export async function bootstrapUserSpace(
     create: { id: "default" },
     update: {},
   });
+  // A new Space starts with its Chief and the team that builds teams; neither has a model yet.
+  // A failure here leaves a usable Space without its Chief, so it is logged, never swallowed.
+  await ensureChiefOffice(prisma as PrismaClient, { spaceId, userId: user.id }).catch((error) =>
+    getLogger().error("space.chief_office_failed", error, { spaceId }),
+  );
   return { spaceId };
 }
