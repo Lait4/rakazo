@@ -632,7 +632,8 @@ describe("evidence contract", () => {
     await expect(
       updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", status: "done" }),
     ).resolves.toEqual({
-      error: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
+      error:
+        "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
     });
     expect(s.tx.ticket.update).not.toHaveBeenCalled();
     expect(s.changes).not.toHaveBeenCalled();
@@ -652,7 +653,10 @@ describe("evidence contract", () => {
     ).resolves.toHaveProperty("ticket");
     expect(s.tx.ticket.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "done", evidence: "https://example.com/test-result" }),
+        data: expect.objectContaining({
+          status: "done",
+          evidence: "https://example.com/test-result",
+        }),
       }),
     );
   });
@@ -707,9 +711,9 @@ describe("evidence assessment (0026)", () => {
   it("rejects empty, short, and pointer-free evidence", () => {
     expect(assessEvidence(null).verdict).toBe("fail");
     expect(assessEvidence("short").reasons[0]).toContain("too_short");
-    expect(assessEvidence("I believe the work is finished and looks fine to me").reasons[0]).toContain(
-      "no_artifact",
-    );
+    expect(
+      assessEvidence("I believe the work is finished and looks fine to me").reasons[0],
+    ).toContain("no_artifact");
   });
 
   it("passes evidence naming a link, a file, or a test result", () => {
@@ -730,9 +734,7 @@ describe("review_work (0026)", () => {
   it("closes a ticket on a passing review of evidence with an artifact", async () => {
     const s = mutationDeps();
     const evidence = "Report: https://example.com/full-run with all details";
-    s.tx.ticket.findFirst.mockResolvedValueOnce(
-      ticket({ status: "review", evidence }),
-    );
+    s.tx.ticket.findFirst.mockResolvedValueOnce(ticket({ status: "review", evidence }));
     const result = await reviewTicketWork(s.deps, {
       spaceId: "ws",
       userId: "user-1",
@@ -783,6 +785,8 @@ describe("review_work (0026)", () => {
         reviewerIsChief: false,
         ref: "RAK-1",
       }),
-    ).resolves.toEqual({ error: "Only the chief can review work. Ask the chief to review this ticket." });
+    ).resolves.toEqual({
+      error: "Only the chief can review work. Ask the chief to review this ticket.",
+    });
   });
 });

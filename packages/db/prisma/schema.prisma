@@ -3926,3 +3926,58 @@ model MeetingCalendarBooking {
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
 }
+
+/// Our change (0035): every attempt to reach the owner, with its outcome, so a send that failed
+/// is never reported as known.
+model EscalationDelivery {
+  id        String   @id @default(cuid())
+  spaceId   String
+  botId     String?
+  channel   String?
+  urgency   String   @default("today")
+  reason    String
+  text      String
+  delivered Boolean  @default(false)
+  httpStatus Int?
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@index([spaceId, createdAt])
+  @@map("escalation_deliveries")
+}
+
+/// Our change (0035): one failed path toward a goal. "Impossible" is judged from these rows.
+model PathAttempt {
+  id      String   @id @default(cuid())
+  spaceId String
+  botId   String?
+  goal    String
+  path    String
+  error   String
+  at      DateTime @default(now())
+
+  @@index([spaceId, goal])
+  @@map("path_attempts")
+}
+
+/// Our change (0035): a team asks for one action, the chief decides once with a reason.
+model PermissionRequest {
+  id             String    @id @default(cuid())
+  spaceId        String
+  teamId         String?
+  fromBotId      String
+  action         String
+  scope          String?
+  justification  String
+  evidence       String?
+  status         String    @default("pending")
+  decidedByBotId String?
+  decision       String?
+  reason         String?
+  grantId        String?
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  @@index([spaceId, status])
+  @@map("permission_requests")
+}

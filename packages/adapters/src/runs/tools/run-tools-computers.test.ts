@@ -58,7 +58,9 @@ beforeEach(() => {
 describe("chief computer authority (0029)", () => {
   it("refuses a bot that is not the chief", async () => {
     const { call } = ctx(false);
-    await expect(call("set_computer_access", { bot_id: "target-1", mode: "dedicated" })).resolves.toEqual({
+    await expect(
+      call("set_computer_access", { bot_id: "target-1", mode: "dedicated" }),
+    ).resolves.toEqual({
       error: "Only the chief can grant computer access.",
     });
     expect(switchBotComputer).not.toHaveBeenCalled();
@@ -81,7 +83,9 @@ describe("chief computer authority (0029)", () => {
 
   it("does not switch when the bot already has that mode", async () => {
     const { call } = ctx(true, "team");
-    await expect(call("set_computer_access", { bot_id: "target-1", mode: "team" })).resolves.toMatchObject({
+    await expect(
+      call("set_computer_access", { bot_id: "target-1", mode: "team" }),
+    ).resolves.toMatchObject({
       ok: true,
       unchanged: true,
     });

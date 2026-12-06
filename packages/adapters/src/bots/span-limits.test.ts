@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkTeamQuota, checkWorkerQuota, teamWorkersMax, teamsMax } from "./span-limits.js";
+import { checkTeamQuota, checkWorkerQuota, teamsMax, teamWorkersMax } from "./span-limits.js";
 
 function db(teamCount: number, botCount: number) {
   return {

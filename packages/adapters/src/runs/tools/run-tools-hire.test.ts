@@ -55,11 +55,19 @@ describe("request_hire", () => {
   it("records a pending request for the lead's own team", async () => {
     const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
     await expect(
-      call({ team_id: "team-1", role_name: "Researcher", reason: "Need sources", tools: ["web_search"] }),
+      call({
+        team_id: "team-1",
+        role_name: "Researcher",
+        reason: "Need sources",
+        tools: ["web_search"],
+      }),
     ).resolves.toEqual({ ok: true, requestId: "hire-1", status: "pending" });
     expect(create).toHaveBeenCalledOnce();
     expect(recordAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "hire.requested", metadata: expect.objectContaining({ roleName: "researcher" }) }),
+      expect.objectContaining({
+        action: "hire.requested",
+        metadata: expect.objectContaining({ roleName: "researcher" }),
+      }),
     );
   });
 
@@ -287,9 +295,7 @@ describe("assign_bot_to_team", () => {
 
   it("promotes a member and demotes the previous lead to a member", async () => {
     const { call, updateBot, updateTeam } = fakeAssignCtx({ target: member, team });
-    await expect(
-      call({ bot_id: "scout-1", team_id: "team-1", as_lead: true }),
-    ).resolves.toEqual({
+    await expect(call({ bot_id: "scout-1", team_id: "team-1", as_lead: true })).resolves.toEqual({
       ok: true,
       bot: { id: "scout-1", name: "scout" },
       team: { id: "team-1", name: "فريق-بحث" },
@@ -329,21 +335,25 @@ describe("assign_bot_to_team", () => {
 });
 
 describe("work request chain", () => {
-  function chainCtx(input: {
-    bot?: Record<string, unknown>;
-    team?: Record<string, unknown> | null;
-    target?: Record<string, unknown> | null;
-    request?: Record<string, unknown> | null;
-    rows?: Record<string, unknown>[];
-  } = {}) {
+  function chainCtx(
+    input: {
+      bot?: Record<string, unknown>;
+      team?: Record<string, unknown> | null;
+      target?: Record<string, unknown> | null;
+      request?: Record<string, unknown> | null;
+      rows?: Record<string, unknown>[];
+    } = {},
+  ) {
     const create = vi.fn(async (value: { data: Record<string, unknown> }) => ({
       id: "req-new",
       ...value.data,
     }));
-    const update = vi.fn(async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
-      id: value.where.id,
-      ...value.data,
-    }));
+    const update = vi.fn(
+      async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: value.where.id,
+        ...value.data,
+      }),
+    );
     const findMany = vi.fn(async () => input.rows ?? []);
     const ctx = {
       deps: {
@@ -484,7 +494,9 @@ describe("work request chain", () => {
   });
 
   it("closing without evidence is refused", async () => {
-    const { call, update } = chainCtx({ request: { id: "req-1", toBotId: "worker-1", status: "pending" } });
+    const { call, update } = chainCtx({
+      request: { id: "req-1", toBotId: "worker-1", status: "pending" },
+    });
     await expect(call("close_request", { request_id: "req-1", evidence: "x" })).resolves.toEqual({
       error: "Evidence is required: a link, file path, id, or test result.",
     });
@@ -526,21 +538,27 @@ describe("work request chain", () => {
 });
 
 describe("team charter (0031)", () => {
-  function charterCtx(options: {
-    isChief?: boolean;
-    team?: Record<string, unknown> | null;
-    botTeamId?: string | null;
-  } = {}) {
-    const update = vi.fn(async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
-      id: value.where.id,
-      name: "فريق-بحث",
-      ...value.data,
-    }));
+  function charterCtx(
+    options: {
+      isChief?: boolean;
+      team?: Record<string, unknown> | null;
+      botTeamId?: string | null;
+    } = {},
+  ) {
+    const update = vi.fn(
+      async (value: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: value.where.id,
+        name: "فريق-بحث",
+        ...value.data,
+      }),
+    );
     const ctx = {
       deps: {
         prisma: {
           bot: {
-            findUnique: async () => ({ teamId: options.botTeamId === undefined ? "team-1" : options.botTeamId }),
+            findUnique: async () => ({
+              teamId: options.botTeamId === undefined ? "team-1" : options.botTeamId,
+            }),
           },
           team: {
             findFirst: async () =>
@@ -581,9 +599,9 @@ describe("team charter (0031)", () => {
 
   it("only the chief sets a charter", async () => {
     const { call, update } = charterCtx({ isChief: false });
-    await expect(
-      call("set_team_charter", { team_id: "team-1", charter }),
-    ).resolves.toEqual({ error: "Only the chief can set a team charter." });
+    await expect(call("set_team_charter", { team_id: "team-1", charter })).resolves.toEqual({
+      error: "Only the chief can set a team charter.",
+    });
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -629,12 +647,14 @@ describe("team charter (0031)", () => {
 });
 
 describe("grant_action (0030)", () => {
-  function grantCtx(options: {
-    isChief?: boolean;
-    bypassApproval?: boolean;
-    target?: Record<string, unknown> | null;
-    duplicate?: Record<string, unknown> | null;
-  } = {}) {
+  function grantCtx(
+    options: {
+      isChief?: boolean;
+      bypassApproval?: boolean;
+      target?: Record<string, unknown> | null;
+      duplicate?: Record<string, unknown> | null;
+    } = {},
+  ) {
     const create = vi.fn(async (value: { data: Record<string, unknown> }) => ({
       id: "grant-new",
       ...value.data,
@@ -644,9 +664,7 @@ describe("grant_action (0030)", () => {
         prisma: {
           bot: {
             findFirst: async () =>
-              options.target === undefined
-                ? { id: "worker-1", name: "Worker" }
-                : options.target,
+              options.target === undefined ? { id: "worker-1", name: "Worker" } : options.target,
           },
           grant: {
             findUnique: async () => options.duplicate ?? null,
@@ -807,7 +825,14 @@ describe("resolve_chief_request (0028)", () => {
       deps: {
         prisma: {
           workRequest: {
-            findFirst: async () => ({ id: "req-1", summary: "Need a tool", status: "pending", teamId: "team-1", kind: "permission", requestedByBotId: "lead-1" }),
+            findFirst: async () => ({
+              id: "req-1",
+              summary: "Need a tool",
+              status: "pending",
+              teamId: "team-1",
+              kind: "permission",
+              requestedByBotId: "lead-1",
+            }),
             update,
           },
           bot: { findUnique: async () => ({ id: "lead-1", name: "Lead", archivedAt: null }) },
@@ -828,7 +853,9 @@ describe("resolve_chief_request (0028)", () => {
     );
     expect(result).toEqual({ ok: true, requestId: "req-1", status: "approved", delivered: true });
     expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "approved", resolution: "Granted" }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "approved", resolution: "Granted" }),
+      }),
     );
     expect(messageBot).toHaveBeenCalledWith(
       expect.anything(),

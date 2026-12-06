@@ -51,10 +51,7 @@ describe("span-of-control enforcement", () => {
       thread: { id: "thread-1" },
       runId: "run-1",
     };
-    const result = await hireTools.approve_hire!(
-      ctx as never,
-      callArgs({ request_id: "hire-1" }),
-    );
+    const result = await hireTools.approve_hire!(ctx as never, callArgs({ request_id: "hire-1" }));
     expect(result).toEqual({
       error: expect.stringContaining("Workers in this team limit reached (4)"),
     });

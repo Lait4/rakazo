@@ -44,7 +44,15 @@ export const RESERVED_ACTIONS = [
     key: "core_rules",
     label: "changing core rules",
     builtinTools: [],
-    connectorActions: ["set_role", "update_role", "set_policy", "update_policy", "set_rules", "update_rules", "change_rules"],
+    connectorActions: [
+      "set_role",
+      "update_role",
+      "set_policy",
+      "update_policy",
+      "set_rules",
+      "update_rules",
+      "change_rules",
+    ],
   },
 ] as const;
 
@@ -57,9 +65,10 @@ export function isReservedActionKey(value: string): value is ReservedActionKey {
 }
 
 function actionMatches(candidate: string, token: string): boolean {
-  return new RegExp(`(^|[_\\-])${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[_\\-])`, "i").test(
-    candidate,
-  );
+  return new RegExp(
+    `(^|[_\\-])${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[_\\-])`,
+    "i",
+  ).test(candidate);
 }
 
 /**
@@ -71,10 +80,13 @@ export function reservedActionForCall(input: {
   connectorActions?: readonly string[];
 }): ReservedActionKey | null {
   for (const action of RESERVED_ACTIONS) {
-    if (input.builtinNames.some((name) => (action.builtinTools as readonly string[]).includes(name)))
+    if (
+      input.builtinNames.some((name) => (action.builtinTools as readonly string[]).includes(name))
+    )
       return action.key;
     for (const candidate of input.connectorActions ?? []) {
-      if (action.connectorActions.some((token) => actionMatches(candidate, token))) return action.key;
+      if (action.connectorActions.some((token) => actionMatches(candidate, token)))
+        return action.key;
     }
   }
   return null;

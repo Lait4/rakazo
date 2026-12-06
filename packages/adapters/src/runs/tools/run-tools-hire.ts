@@ -1,18 +1,23 @@
-import { BOT_INSTRUCTIONS_MAX_LENGTH, BUILTIN_TOOL_NAMES, isReservedActionKey } from "@rakazo/contracts";
+import { routineWakeupJob } from "@rakazo/adapter-kit";
+import {
+  BOT_INSTRUCTIONS_MAX_LENGTH,
+  BUILTIN_TOOL_NAMES,
+  isReservedActionKey,
+} from "@rakazo/contracts";
 import { getRolePolicy } from "@rakazo/core/node/role-policy";
 import { recordAuditEvent } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
+import type { WakeDb } from "../../authority/chief-wake.js";
+import { wakeChiefOnEvent } from "../../authority/chief-wake.js";
 import { spawnBot } from "../../bots/child-bots.js";
 import { checkTeamQuota, checkWorkerQuota, teamWorkersMax } from "../../bots/span-limits.js";
-import {
-  parseTeamBlueprint,
-  TEAM_BLUEPRINT_FILE_MAX_BYTES,
-} from "../../tools/team-blueprint.js";
 import { messageBot } from "../../messaging/bot-messages.js";
 import { assessEvidence } from "../../tasks/ticket-tools.js";
+import { parseTeamBlueprint, TEAM_BLUEPRINT_FILE_MAX_BYTES } from "../../tools/team-blueprint.js";
 import { checkAgentBudget } from "../agent-budget.js";
-import { leaseHours } from "../role-lease.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { leaseHours } from "../role-lease.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
 /** Off by default, like the role ceiling. Only `enforce` lets the chief actually appoint. */
@@ -30,15 +35,19 @@ async function requestHire(ctx: RunContext, call: ToolCall) {
   if (!hiringEnforced())
     return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
   const teamId = String(args.team_id ?? args.teamId ?? "");
-  const roleName = String(args.role_name ?? args.roleName ?? "").trim().toLowerCase().replace(/\s+/g, "-");
-  if (!teamId || !roleName)
-    return call.finish({ error: "team_id and role_name are required." });
+  const roleName = String(args.role_name ?? args.roleName ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  if (!teamId || !roleName) return call.finish({ error: "team_id and role_name are required." });
   // The lease and the role ceiling must speak the same language: a role the ceiling does not
   // know would leave the new worker unmapped and refused for every tool in enforce mode.
   const policy = getRolePolicy();
   if (policy.mode !== "off" && !policy.roles[roleName])
     return call.finish({
-      error: `role_name must be one of the roles in the ceiling: ${Object.keys(policy.roles).filter((name) => name !== "chief").join(", ")}.`,
+      error: `role_name must be one of the roles in the ceiling: ${Object.keys(policy.roles)
+        .filter((name) => name !== "chief")
+        .join(", ")}.`,
     });
 
   const live = await deps.prisma.bot.findUnique({
@@ -46,8 +55,7 @@ async function requestHire(ctx: RunContext, call: ToolCall) {
     select: { isTeamLead: true, teamId: true },
   });
   if (!live) return call.finish({ error: "This bot no longer exists." });
-  if (!live.isTeamLead)
-    return call.finish({ error: "Only a team lead can request a worker." });
+  if (!live.isTeamLead) return call.finish({ error: "Only a team lead can request a worker." });
   if (!live.teamId || live.teamId !== teamId)
     return call.finish({ error: "You can only request a worker for your own team." });
 
@@ -222,7 +230,9 @@ async function importTeam(ctx: RunContext, call: ToolCall) {
   // A name clash is refused rather than merged: importing over a live team would quietly
   // replace the instructions of bots that are already working.
   const existing = await deps.prisma.team.findUnique({
-    where: { spaceId_userId_name: { spaceId: run.spaceId, userId: run.userId, name: blueprint.name } },
+    where: {
+      spaceId_userId_name: { spaceId: run.spaceId, userId: run.userId, name: blueprint.name },
+    },
     select: { id: true, leadBotId: true },
   });
   if (existing)
@@ -358,7 +368,8 @@ async function importTeam(ctx: RunContext, call: ToolCall) {
         partial: true,
         teamId: team.id,
         bots: created,
-        rollbackError: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+        rollbackError:
+          rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
       });
     }
   }
@@ -374,7 +385,9 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
   if (!hiringEnforced())
     return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
   if (!bot.isChief) return call.finish({ error: "Only the chief can create a team." });
-  const name = String(args.name ?? "").trim().slice(0, 120);
+  const name = String(args.name ?? "")
+    .trim()
+    .slice(0, 120);
   if (!name) return call.finish({ error: "name is required." });
 
   const existing = await deps.prisma.team.findUnique({
@@ -424,7 +437,9 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
     }));
 
   if (!lead) {
-    const leadName = String(args.lead_name ?? `${name} Lead`).trim().slice(0, 80);
+    const leadName = String(args.lead_name ?? `${name} Lead`)
+      .trim()
+      .slice(0, 80);
     const base = String(args.lead_instructions ?? "").trim();
     const instructions = [
       base || `You lead the team "${name}". You own its work and its workers.`,
@@ -600,7 +615,9 @@ async function fileRequest(
   const kind = kindOverride ?? String(args.kind ?? "other");
   if (!REQUEST_KINDS.has(kind))
     return { error: `kind must be one of ${[...REQUEST_KINDS].join(", ")}.` };
-  const summary = String(args.summary ?? "").trim().slice(0, 300);
+  const summary = String(args.summary ?? "")
+    .trim()
+    .slice(0, 300);
   if (!summary) return { error: "summary is required." };
   const details = args.details ? String(args.details).trim().slice(0, 4000) : undefined;
 
@@ -665,6 +682,15 @@ async function fileRequest(
       acceptance: args.acceptance ? String(args.acceptance).trim().slice(0, 1000) : null,
       dedupeKey,
     },
+  });
+  // The chief acts on the event, not on the next tick: its pulse is pulled forward now.
+  await wakeChiefOnEvent(deps.prisma as unknown as WakeDb, deps.jobs, {
+    spaceId: run.spaceId,
+    reason: kind === "hire" ? "hire_requested" : "worker_request",
+    now: deps.now?.() ?? new Date(),
+    enqueueJob: (routineId, at) => routineWakeupJob(routineId, at),
+  }).catch((error) => {
+    getLogger().warn("chief wake failed", error);
   });
   if (contradicted)
     await deps.prisma.workRequest.update({
@@ -741,11 +767,11 @@ async function requestToChief(ctx: RunContext, call: ToolCall) {
   });
   if (!chief) return call.finish({ error: "This space has no chief to receive the request." });
 
-  const filed = await fileRequest(
-    ctx,
-    call,
-    { botId: chief.id, name: chief.name, teamId: live.teamId },
-  );
+  const filed = await fileRequest(ctx, call, {
+    botId: chief.id,
+    name: chief.name,
+    teamId: live.teamId,
+  });
   if ("error" in filed) return call.finish(filed);
   return call.finish({ ...filed, chief: chief.name });
 }
@@ -763,8 +789,7 @@ async function requestToLead(ctx: RunContext, call: ToolCall) {
   if (!live) return call.finish({ error: "This bot no longer exists." });
   if (live.isChief)
     return call.finish({ error: "The chief answers requests; it does not send one to a lead." });
-  if (live.isTeamLead)
-    return call.finish({ error: "You lead this team. Use request_to_chief." });
+  if (live.isTeamLead) return call.finish({ error: "You lead this team. Use request_to_chief." });
   if (!live.teamId) return call.finish({ error: "You are not in a team. Ask the chief for one." });
 
   const team = await deps.prisma.team.findFirst({
@@ -831,9 +856,15 @@ async function closeRequest(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread } = ctx;
   const { args, effectKey } = call;
   const requestId = String(args.request_id ?? "");
-  const evidence = String(args.evidence ?? "").trim().slice(0, 4000);
-  const acceptanceCheck = String(args.acceptance_check ?? "").trim().slice(0, 2000);
-  const unknowns = String(args.unknowns ?? "").trim().slice(0, 2000);
+  const evidence = String(args.evidence ?? "")
+    .trim()
+    .slice(0, 4000);
+  const acceptanceCheck = String(args.acceptance_check ?? "")
+    .trim()
+    .slice(0, 2000);
+  const unknowns = String(args.unknowns ?? "")
+    .trim()
+    .slice(0, 2000);
   if (!requestId) return call.finish({ error: "request_id is required." });
   // A closure is only as good as the artifact behind it. Reuse the ticket floor: the evidence
   // must name something another person can open (link, path, file, test, or commit), not just
@@ -859,7 +890,8 @@ async function closeRequest(ctx: RunContext, call: ToolCall) {
   // against a general feeling, is what keeps "done" checkable by the person who asked.
   if (existing.acceptance && acceptanceCheck.length < 10)
     return call.finish({
-      error: "This request states acceptance criteria; acceptance_check must say how the evidence meets each one.",
+      error:
+        "This request states acceptance criteria; acceptance_check must say how the evidence meets each one.",
     });
 
   const resolution = [
@@ -1090,8 +1122,7 @@ async function listChiefRequests(ctx: RunContext, call: ToolCall) {
 async function resolveChiefRequest(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread } = ctx;
   const { args, effectKey } = call;
-  if (!bot.isChief)
-    return call.finish({ error: "Only the chief can resolve team-lead requests." });
+  if (!bot.isChief) return call.finish({ error: "Only the chief can resolve team-lead requests." });
   const requestId = String(args.request_id ?? "");
   const status = String(args.status ?? "");
   if (status !== "approved" && status !== "denied")
@@ -1164,13 +1195,14 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
     return call.finish({ error: "This grant needs the owner's explicit approval." });
 
   const action = String(args.action ?? "");
-  if (!isReservedActionKey(action))
-    return call.finish({ error: "Unknown reserved action." });
+  if (!isReservedActionKey(action)) return call.finish({ error: "Unknown reserved action." });
   const botId = String(args.bot_id ?? "");
   if (!botId) return call.finish({ error: "bot_id is required." });
   const reason = String(args.reason ?? "").trim();
   if (reason.length < 10)
-    return call.finish({ error: "Say why the owner should grant this, in at least 10 characters." });
+    return call.finish({
+      error: "Say why the owner should grant this, in at least 10 characters.",
+    });
 
   const target = await deps.prisma.bot.findFirst({
     where: { id: botId, spaceId: run.spaceId, archivedAt: null },
@@ -1179,7 +1211,9 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   if (!target) return call.finish({ error: "Unknown active bot in this space." });
 
   const now = new Date();
-  const expiresAt = args.expires_at ? new Date(String(args.expires_at)) : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const expiresAt = args.expires_at
+    ? new Date(String(args.expires_at))
+    : new Date(now.getTime() + 24 * 60 * 60 * 1000);
   if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now)
     return call.finish({ error: "expires_at must be a future ISO timestamp." });
   if (expiresAt.getTime() > now.getTime() + 30 * 24 * 60 * 60 * 1000)
@@ -1237,7 +1271,9 @@ async function setTeamCharter(ctx: RunContext, call: ToolCall) {
   const charter = String(args.charter ?? "").trim();
   if (!teamId) return call.finish({ error: "team_id is required." });
   if (charter.length < 40)
-    return call.finish({ error: "A charter must state purpose, boundaries and evidence in at least 40 characters." });
+    return call.finish({
+      error: "A charter must state purpose, boundaries and evidence in at least 40 characters.",
+    });
   const team = await deps.prisma.team.findFirst({
     where: { id: teamId, spaceId: run.spaceId, archivedAt: null },
     select: { id: true, name: true },
@@ -1257,7 +1293,12 @@ async function setTeamCharter(ctx: RunContext, call: ToolCall) {
     threadId: thread.id,
     metadata: { length: updated.charter?.length ?? 0 },
   });
-  return call.finish({ ok: true, teamId: updated.id, team: updated.name, charter: updated.charter });
+  return call.finish({
+    ok: true,
+    teamId: updated.id,
+    team: updated.name,
+    charter: updated.charter,
+  });
 }
 
 async function readTeamCharter(ctx: RunContext, call: ToolCall) {

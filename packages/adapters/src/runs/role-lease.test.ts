@@ -15,10 +15,11 @@ describe("role lease", () => {
   it("refuses when no unexpired lease exists", async () => {
     vi.stubEnv("RAKAZO_LEASE_MODE", "enforce");
     const findFirst = vi.fn(async () => null);
-    const verdict = await checkRoleLease(
-      { roleLease: { findFirst } } as never,
-      { botId: "b", role: "researcher", now: new Date("2026-01-01T00:00:00Z") },
-    );
+    const verdict = await checkRoleLease({ roleLease: { findFirst } } as never, {
+      botId: "b",
+      role: "researcher",
+      now: new Date("2026-01-01T00:00:00Z"),
+    });
     expect(verdict).toHaveProperty("error");
     expect(findFirst).toHaveBeenCalledWith({
       where: {

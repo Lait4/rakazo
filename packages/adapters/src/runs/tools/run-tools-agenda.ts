@@ -110,7 +110,9 @@ async function agendaUpdate(ctx: RunContext, call: ToolCall) {
   if (status && !["open", "done", "dropped"].includes(status))
     return call.finish({ error: "status must be open, done, or dropped." });
   if (status === "done" && note.length < 3)
-    return call.finish({ error: "Done needs a note: what happened, with a link, file, or result." });
+    return call.finish({
+      error: "Done needs a note: what happened, with a link, file, or result.",
+    });
 
   const updated = await deps.prisma.chiefAgendaItem.update({
     where: { id },

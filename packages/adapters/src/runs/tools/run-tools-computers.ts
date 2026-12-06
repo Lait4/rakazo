@@ -16,8 +16,7 @@ import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 async function setComputerAccess(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread } = ctx;
   const { args } = call;
-  if (!bot.isChief)
-    return call.finish({ error: "Only the chief can grant computer access." });
+  if (!bot.isChief) return call.finish({ error: "Only the chief can grant computer access." });
   const botId = String(args.bot_id ?? "");
   const mode = String(args.mode ?? "");
   if (mode !== "team" && mode !== "dedicated")
@@ -70,7 +69,9 @@ async function setComputerAccess(ctx: RunContext, call: ToolCall) {
       note: "Files saved on a dedicated computer stay with that computer; a fresh home starts on the new one.",
     });
   } catch (error) {
-    return call.finish({ error: error instanceof Error ? error.message : "Computer switch failed." });
+    return call.finish({
+      error: error instanceof Error ? error.message : "Computer switch failed.",
+    });
   }
 }
 

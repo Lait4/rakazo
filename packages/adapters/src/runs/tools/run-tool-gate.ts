@@ -82,9 +82,9 @@ import {
   uncertainEffectError,
 } from "../lifecycle/run-effects.js";
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
-import { checkRoleLease, leaseEnforced } from "../role-lease.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
+import { checkRoleLease, leaseEnforced } from "../role-lease.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
@@ -161,7 +161,11 @@ function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean
  */
 function grantScopeMatches(
   scope: string | null | undefined,
-  parts: { toolNames: readonly string[]; args: unknown; route?: { toolName?: string | null; url?: string | null } },
+  parts: {
+    toolNames: readonly string[];
+    args: unknown;
+    route?: { toolName?: string | null; url?: string | null };
+  },
 ): boolean {
   const needle = (scope ?? "").trim().toLowerCase();
   if (!needle) return true;
@@ -270,7 +274,9 @@ export async function gateToolCall(
   }
   if (rolePolicy.mode !== "off") {
     const roleDenied = [...new Set([name, ...approvalToolNames])]
-      .map((toolName) => roleGate({ botId: ctx.bot.id, tool: toolName, role: effectiveRole }, rolePolicy))
+      .map((toolName) =>
+        roleGate({ botId: ctx.bot.id, tool: toolName, role: effectiveRole }, rolePolicy),
+      )
       .find((decision) => decision.denied);
     if (roleDenied) {
       if (rolePolicy.mode === "audit") {
@@ -304,8 +310,7 @@ export async function gateToolCall(
       botId: ctx.bot.id,
       role: effectiveRole,
     });
-    if (lease.error)
-      return { result: refusal("lease_expired", lease.error) };
+    if (lease.error) return { result: refusal("lease_expired", lease.error) };
   }
 
   // Our change (0031): while hiring is enforced, a lasting bot has one door. spawn_bot would
@@ -325,9 +330,7 @@ export async function gateToolCall(
   // The owner's standing grant is checked here, before any approval card or auto-review can run.
   const reservedAction = reservedActionForCall({
     builtinNames: [name, ...approvalToolNames],
-    connectorActions: viaConnector
-      ? [approvalName, connectorCall.route?.toolName ?? ""]
-      : [],
+    connectorActions: viaConnector ? [approvalName, connectorCall.route?.toolName ?? ""] : [],
   });
   // The chief's own instructions are the company's core rules. update_bot on itself is the
   // write path for them, so it maps to the same reserved key: the chief may draft, but only an
@@ -374,7 +377,6 @@ export async function gateToolCall(
       };
     }
   }
-
 
   // Search and load return a list or a schema. They never call the connector.
   const catalogControlRead =

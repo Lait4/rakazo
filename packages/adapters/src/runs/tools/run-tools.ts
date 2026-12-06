@@ -33,6 +33,8 @@ import {
   SUBAGENT_HIDDEN_TOOLS,
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
+import { agendaTools } from "./run-tools-agenda.js";
+import { authorityTools } from "./run-tools-authority.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { chiefComputerTools } from "./run-tools-computers.js";
 import { emailTools } from "./run-tools-email.js";
@@ -40,9 +42,8 @@ import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
 import { fleetTools } from "./run-tools-fleet.js";
 import { hireTools } from "./run-tools-hire.js";
-import { agendaTools } from "./run-tools-agenda.js";
-import { learningTools } from "./run-tools-learning.js";
 import { cloudAgentTool, connectorTool, integrationTools } from "./run-tools-integrations.js";
+import { learningTools } from "./run-tools-learning.js";
 import { memoryTools } from "./run-tools-memory.js";
 import { messagingTools } from "./run-tools-messaging.js";
 import { pageTools } from "./run-tools-pages.js";
@@ -89,6 +90,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(messagingTools),
   ...Object.entries(secretTools),
   ...Object.entries(fleetTools),
+  ...Object.entries(authorityTools),
   ...Object.entries(hireTools),
   ...Object.entries(learningTools),
   ...Object.entries(agendaTools),

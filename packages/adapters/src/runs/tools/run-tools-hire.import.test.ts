@@ -1,12 +1,9 @@
 import { recordAuditEvent } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { spawnBot } from "../../bots/child-bots.js";
+import type { TeamBlueprint } from "../../tools/team-blueprint.js";
+import { renderTeamBlueprint, TEAM_BLUEPRINT_FORMAT } from "../../tools/team-blueprint.js";
 import { hireTools } from "./run-tools-hire.js";
-import {
-  renderTeamBlueprint,
-  TEAM_BLUEPRINT_FORMAT,
-  type TeamBlueprint,
-} from "../../tools/team-blueprint.js";
 
 vi.mock("../../bots/child-bots.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -50,7 +47,8 @@ function harness(options: { existingTeam?: boolean; workerFails?: string } = {})
   const prisma = {
     bot: { update: botUpdate, updateMany: botUpdateMany },
     team: {
-      findUnique: async () => (options.existingTeam ? { id: "team-old", leadBotId: "lead-old" } : null),
+      findUnique: async () =>
+        options.existingTeam ? { id: "team-old", leadBotId: "lead-old" } : null,
       count: async () => 0,
       create: teamCreate,
       update: teamUpdate,
@@ -59,7 +57,12 @@ function harness(options: { existingTeam?: boolean; workerFails?: string } = {})
     roleLease: { create: roleLeaseCreate, deleteMany: roleLeaseDeleteMany },
     hireRequest: { count: async () => 0 },
     artifact: {
-      findFirst: async () => ({ id: "art-1", name: "team.md", storageKey: "key-1", size: blueprintText.length }),
+      findFirst: async () => ({
+        id: "art-1",
+        name: "team.md",
+        storageKey: "key-1",
+        size: blueprintText.length,
+      }),
     },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
   };
@@ -85,9 +88,24 @@ function harness(options: { existingTeam?: boolean; workerFails?: string } = {})
   const call = (args: Record<string, unknown>) =>
     hireTools.import_team!(
       ctx as never,
-      { name: "import_team", args, effectKey: "effect-1", finish: async (r: unknown) => r } as never,
+      {
+        name: "import_team",
+        args,
+        effectKey: "effect-1",
+        finish: async (r: unknown) => r,
+      } as never,
     );
-  return { call, teamCreate, teamUpdate, teamDelete, botUpdate, botUpdateMany, roleLeaseCreate, roleLeaseDeleteMany, ctx };
+  return {
+    call,
+    teamCreate,
+    teamUpdate,
+    teamDelete,
+    botUpdate,
+    botUpdateMany,
+    roleLeaseCreate,
+    roleLeaseDeleteMany,
+    ctx,
+  };
 }
 
 beforeEach(() => {

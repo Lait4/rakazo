@@ -9,13 +9,15 @@ vi.mock("@rakazo/db", async (importOriginal) => ({
 
 type Row = Record<string, unknown>;
 
-function learningCtx(overrides: {
-  bot?: Row;
-  observation?: Row | null;
-  playbook?: Row | null;
-  experiment?: Row | null;
-  verification?: Row | null;
-} = {}) {
+function learningCtx(
+  overrides: {
+    bot?: Row;
+    observation?: Row | null;
+    playbook?: Row | null;
+    experiment?: Row | null;
+    verification?: Row | null;
+  } = {},
+) {
   const ownerObservation = {
     findFirst: vi.fn(async () => overrides.observation ?? null),
     create: vi.fn(async (value: { data: Row }) => ({ id: "obs-new", ...value.data })),
@@ -101,7 +103,10 @@ describe("learning loop (0032)", () => {
       }),
     ).resolves.toEqual({ ok: true, playbookEntryId: "play-new", status: "trial" });
     expect(playbookEntry.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ status: "trial", evidence: "message:cmx_example https://example.com/logs/run-13.txt" }),
+      data: expect.objectContaining({
+        status: "trial",
+        evidence: "message:cmx_example https://example.com/logs/run-13.txt",
+      }),
     });
   });
 
@@ -196,7 +201,10 @@ describe("learning loop (0032)", () => {
     ).resolves.toEqual({ ok: true, experimentId: "exp-1", status: "failed" });
     expect(improvementExperiment.update).toHaveBeenCalledWith({
       where: { id: "exp-1" },
-      data: expect.objectContaining({ status: "failed", evidence: "run:run-100 https://example.com/logs/run-100.log" }),
+      data: expect.objectContaining({
+        status: "failed",
+        evidence: "run:run-100 https://example.com/logs/run-100.log",
+      }),
     });
     expect(playbookEntry.update).toHaveBeenCalledWith({
       where: { id: "play-1" },

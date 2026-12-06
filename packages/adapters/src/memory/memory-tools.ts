@@ -92,9 +92,7 @@ export function editMemory(
 
 function applyOperation(current: string, operation: MemoryOperation): MemoryEdit {
   // The prompt shows memory escaped, so a model copying from it sends the escaped text.
-  const fact = unescapePromptData(
-    operation.action === "remove" ? "" : (operation.content ?? ""),
-  )
+  const fact = unescapePromptData(operation.action === "remove" ? "" : (operation.content ?? ""))
     .trim()
     .replace(/\r\n/g, "\n");
   if (operation.action === "add") {
@@ -113,11 +111,7 @@ function applyOperation(current: string, operation: MemoryOperation): MemoryEdit
     // deleted: a contradiction cancels the old claim but leaves the history inspectable.
     for (const [index, range] of [...found.entries()].reverse()) {
       const old = lines.slice(range.start, range.end + 1).join("\n");
-      lines.splice(
-        range.start,
-        range.end - range.start + 1,
-        ...`OBSOLETE ${old}`.split("\n"),
-      );
+      lines.splice(range.start, range.end - range.start + 1, ...`OBSOLETE ${old}`.split("\n"));
     }
     return { content: appendMemoryFact(lines.join("\n"), fact) };
   }

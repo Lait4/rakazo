@@ -196,7 +196,9 @@ async function verifyClaim(ctx: RunContext, call: ToolCall) {
     });
     if (!entry) return call.finish({ error: "Unknown playbook entry id." });
     if (entry.createdByBotId === bot.id)
-      return call.finish({ error: "A rule must be checked by a different bot than the one that proposed it." });
+      return call.finish({
+        error: "A rule must be checked by a different bot than the one that proposed it.",
+      });
   }
 
   let noRegression: string | null = null;

@@ -270,7 +270,6 @@ export async function reviewTicketWork(
   };
 }
 
-
 export async function listBoardTickets(
   deps: TicketToolDeps,
   input: {
@@ -462,7 +461,8 @@ export async function updateTicket(
       !current.evidence
     )
       return {
-        evidenceError: "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
+        evidenceError:
+          "A ticket cannot be done without evidence. Pass evidence with a link, file or test result.",
       };
     // Our change (0026): a bot cannot close a ticket on its own word. The latest verdict must be
     // a pass by another bot on the same evidence. A human closing from the board has no botId
