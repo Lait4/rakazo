@@ -86,7 +86,8 @@ describe("built-in tool bridge", () => {
     // find_tool names them all, so the name index grew. Keep the ceiling just above that set.
     // export_team adds one deferred name and its short description to that index; review_work
     // adds its ticket-review description. Keep the ceiling just above the described set.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_500);
+    // 0035 adds four authority names and their one-line descriptions to that index.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_900);
 
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([

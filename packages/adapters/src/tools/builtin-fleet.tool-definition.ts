@@ -45,21 +45,17 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "system_state",
     description:
-      "Read the live system as it is now, not as a bot described it: each bot's state, the queues and their oldest item, today's cost against its cap, and what each tool did in the last day, plus what the current rates point to. Pass simulate to run a proposed change against these numbers before ordering it.",
+      "The live system now: bot states, queues, today's cost against its cap, tool outcomes, and what the rates point to. Pass simulate to try a change first.",
     inputSchema: {
       type: "object",
       properties: {
         simulate: {
           type: "object",
-          description: "Optional: try a change against the live numbers before ordering it.",
           properties: {
-            kind: {
-              type: "string",
-              enum: ["add_team", "add_bot", "share_tool"],
-            },
-            team: { type: "string", description: "For add_bot: the team name." },
-            bots: { type: "number", description: "How many bots the change adds or shares with." },
-            tool: { type: "string", description: "For share_tool: the tool name." },
+            kind: { type: "string", enum: ["add_team", "add_bot", "share_tool"] },
+            team: { type: "string" },
+            bots: { type: "number" },
+            tool: { type: "string" },
           },
           required: ["kind"],
         },

@@ -47,3 +47,11 @@
 ## غير مُثبت
 لم أُرسل تصعيدًا حقيقيًا إلى قناة حقيقية (لا قناة مضبوطة بعد)، ولم أُشغّل دورة «طلب صلاحية →
 قرار رئيس» على بيانات حيّة. المُثبت: الاختبارات، وبناء الحزمة، وتطبيق الهجرة.
+
+## Follow-up: what the coherence audit changed (commit `1a20434e2`)
+
+Three incoherences the tests caught, all now fixed:
+
+- **A lead's live block was too wide.** `loadRuntimeBriefing` filtered bots by "has a team", so every lead saw every team. It now looks up its own team's name and shows only that team.
+- **The new tools were unknown to two safety lists.** Strict-login bots classify every built-in tool; the five new names were in neither class. They are now classified, and `export_team`/`import_team` count as code-capable because they read and write workspace files.
+- **A plain bot carried the whole organization.** `system_state`, `lab_decide`, the two team-file tools and the fourteen team/request tools were offered to every bot, so a bot on a 32k window could not fit its own instructions (`required 25,877 tokens > 24,576 available`). They now follow the same fleet-management switch as the rest of the organization tools, and that window fits again (`69 → 53` tools).

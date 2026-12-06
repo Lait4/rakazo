@@ -104,6 +104,10 @@ const FLEET_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
  */
 const GOVERNANCE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "grant_action",
+  "escalate_to_owner",
+  "record_path_attempt",
+  "request_permission",
+  "decide_permission",
   "set_team_charter",
   "read_team_charter",
   "record_owner_observation",
@@ -115,6 +119,26 @@ const GOVERNANCE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "agenda_add",
   "agenda_list",
   "agenda_update",
+  // Organization tools from our changes 0029/0031/0033: a bot at work in a team, not a bakery bot.
+  "review_work",
+  "request_hire",
+  "approve_hire",
+  "create_team",
+  "assign_bot_to_team",
+  "assign_work",
+  "request_to_chief",
+  "request_to_lead",
+  "list_chief_requests",
+  "resolve_chief_request",
+  "list_team_requests",
+  "resolve_team_request",
+  "close_request",
+  "set_computer_access",
+  "list_bot_capabilities",
+  "system_state",
+  "lab_decide",
+  "export_team",
+  "import_team",
 ]);
 
 export const FLEET_WRITE_TOOL_NAMES_SET: ReadonlySet<string> = new Set(FLEET_WRITE_TOOL_NAMES);

@@ -295,10 +295,19 @@ export async function loadRuntimeBriefing(
       userId: input.userId,
       now: input.now,
     });
-    const scoped =
+    // A lead sees its own team, matched by the team's name, never every bot that has a team.
+    const scopeName =
       !input.isChief && input.teamId
-        ? { ...model, bots: model.bots.filter((bot) => bot.team !== null) }
-        : model;
+        ? (
+            await prisma.team
+              .findUnique({ where: { id: input.teamId }, select: { name: true } })
+              .catch(() => null)
+          )?.name
+        : undefined;
+    const scoped =
+      scopeName === undefined
+        ? model
+        : { ...model, bots: model.bots.filter((bot) => bot.team === scopeName) };
     const forecast = forecastRuntime(model);
     return [formatRuntimeModel(scoped), formatForecast(forecast)].join("\n");
   } catch (error) {
