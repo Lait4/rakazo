@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CompanyStateData } from "./company-state.prompt.js";
-import { formatCompanyState } from "./company-state.prompt.js";
+import { formatCompanyState, loadRuntimeBriefing } from "./company-state.prompt.js";
 
 const NOW = new Date("2026-11-29T10:00:00.000Z");
 
@@ -79,5 +79,80 @@ describe("company state (0024)", () => {
     expect(text).toContain("Failed runs in the last 24h: none recorded.");
     expect(text).not.toContain("undefined");
     expect(text).not.toContain("NaN");
+  });
+});
+
+describe("loadRuntimeBriefing", () => {
+  const bot = (name: string, team: string | null) => ({
+    id: name,
+    name,
+    role: team ? "worker" : "chief",
+    team,
+    isChief: !team,
+    isTeamLead: false,
+    state: "ready" as const,
+    runningMinutes: null,
+    lastSeenMinutes: 12,
+    runs: 3,
+    failed: 0,
+    successRate: 1,
+    note: null,
+  });
+  const model = {
+    at: NOW,
+    bots: [bot("Chief", null), bot("Baker", "Bakery"), bot("Seller", "Shop")],
+    teams: [],
+    queues: {
+      ticketsOpen: 1,
+      oldestTicketMinutes: 30,
+      runsRunning: 0,
+      oldestRunMinutes: null,
+      requestsPending: 0,
+      oldestRequestMinutes: null,
+    },
+    cost: { todayUsd: 0.12, capUsd: 5, projectedDayUsd: 1.4 },
+    tools: [],
+    relations: [],
+    unobserved: [],
+  };
+  const forecast = { alarms: [], items: [] };
+  const deps = { load: async () => model as never, forecast: () => forecast as never };
+  const base = {
+    spaceId: "s",
+    userId: "u",
+    botId: "Chief",
+    now: NOW,
+    isChief: true,
+    teamId: null,
+  };
+
+  it("gives the chief every bot and closes the block", async () => {
+    const text = await loadRuntimeBriefing({} as never, base, deps);
+    expect(text).toContain("<runtime_model>");
+    expect(text).toContain("Baker (worker, Bakery)");
+    expect(text).toContain("Seller (worker, Shop)");
+    expect(text.trimEnd().endsWith("</runtime_model>") || text.includes("</runtime_model>")).toBe(
+      true,
+    );
+  });
+
+  it("shows a lead only its own team, found by name", async () => {
+    const prisma = {
+      team: { findUnique: async () => ({ name: "Bakery" }) },
+    } as never;
+    const text = await loadRuntimeBriefing(prisma, { ...base, isChief: false, teamId: "t1" }, deps);
+    expect(text).toContain("Baker (worker, Bakery)");
+    expect(text).not.toContain("Seller");
+  });
+
+  it("says Unobserved instead of reading a failed read as calm", async () => {
+    const text = await loadRuntimeBriefing({} as never, base, {
+      load: async () => {
+        throw new Error("connection refused");
+      },
+    } as never);
+    expect(text).toContain("Unobserved: the live state could not be read this turn");
+    expect(text).toContain("do not assume it is calm");
+    expect(text).toContain("connection refused");
   });
 });

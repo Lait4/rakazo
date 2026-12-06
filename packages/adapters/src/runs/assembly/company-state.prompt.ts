@@ -288,9 +288,10 @@ export async function loadRuntimeBriefing(
     teamId?: string | null;
     now: Date;
   },
+  deps: { load?: typeof loadRuntimeModel; forecast?: typeof forecastRuntime } = {},
 ): Promise<string> {
   try {
-    const model = await loadRuntimeModel(prisma, {
+    const model = await (deps.load ?? loadRuntimeModel)(prisma, {
       spaceId: input.spaceId,
       userId: input.userId,
       now: input.now,
@@ -308,7 +309,7 @@ export async function loadRuntimeBriefing(
       scopeName === undefined
         ? model
         : { ...model, bots: model.bots.filter((bot) => bot.team === scopeName) };
-    const forecast = forecastRuntime(model);
+    const forecast = (deps.forecast ?? forecastRuntime)(model);
     return [formatRuntimeModel(scoped), formatForecast(forecast)].join("\n");
   } catch (error) {
     return `<runtime_model>\nUnobserved: the live state could not be read this turn (${error instanceof Error ? error.message.slice(0, 120) : "unknown error"}). Treat every live fact as unknown until it is read again; do not assume it is calm.\n</runtime_model>`;
