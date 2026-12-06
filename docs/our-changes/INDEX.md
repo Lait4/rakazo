@@ -96,3 +96,4 @@ git rebase origin/main
 ## كيف نتراجع
 ## أثر الدمج مع تحديثات المطوّرين
 ```
+| 0036 | كل مستخدم جديد يبدأ برئيسه وفريق التنظيم تلقائيًا | ٣ — كود جديد + سطر في مسار إنشاء المساحة | `packages/db/src/bots/chief-office.*` · `chief-constitution.ts` · `account/bootstrap-user.ts` | مُطبَّق ومُختبَر حيًا | 2026-12-06 |
