@@ -1,5 +1,6 @@
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { unavailableModels } from "../../models/model-health.js";
 
 /**
  * The chief's wake gate. A clock must not start work: it may only ask "did anything happen?".
@@ -38,6 +39,8 @@ export type ChiefPulseCounts = {
   messages: number;
   /** Agenda items the chief itself set a wake-up time for, that time having passed. */
   agendaDue: number;
+  /** Models in this Space that recent runs showed to be dead, cooling or unusable. */
+  modelsUnavailable: number;
 };
 
 export type ChiefPulse = {
@@ -56,8 +59,17 @@ export async function chiefPulse(
   const stuckBefore = new Date(now.getTime() - STUCK_RUN_AFTER_MS);
   const staleBefore = new Date(now.getTime() - STALE_TICKET_AFTER_MS);
 
-  const [requests, hires, failed, stuck, openTickets, staleTickets, messages, agendaDue] =
-    await Promise.all([
+  const [
+    requests,
+    hires,
+    failed,
+    stuck,
+    openTickets,
+    staleTickets,
+    messages,
+    agendaDue,
+    unavailable,
+  ] = await Promise.all([
       prisma.workRequest.count({
         where: { spaceId: input.spaceId, toBotId: input.botId, status: "pending" },
       }),
@@ -99,6 +111,8 @@ export async function chiefPulse(
           reopenAt: { not: null, lte: now },
         },
       }),
+      // Read from the runs that already happened, so a dead key is counted without a probe.
+      unavailableModels(prisma, { spaceId: input.spaceId, now }).catch(() => []),
     ]);
 
   const counts: ChiefPulseCounts = {
@@ -110,6 +124,7 @@ export async function chiefPulse(
     staleTickets,
     messages,
     agendaDue,
+    modelsUnavailable: unavailable.length,
   };
   // Open tickets alone are ordinary work in progress; only tickets nobody touched for a day,
   // failures, stuck runs, unanswered requests and new messages are reasons to spend a turn.
@@ -128,6 +143,7 @@ export function pulseDigest(counts: ChiefPulseCounts, since: Date, now: Date): s
     line("منها بلا حركة يوماً", counts.staleTickets),
     line("رسائل جديدة في محادثتك", counts.messages),
     line("بنود أجندتك المستحقة", counts.agendaDue),
+    line("موديلات لا تعمل", counts.modelsUnavailable),
   ];
   return `<wake_digest since="${since.toISOString()}" at="${now.toISOString()}">
 ${parts.join(" · ")}

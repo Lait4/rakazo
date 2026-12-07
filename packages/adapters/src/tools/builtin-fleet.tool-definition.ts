@@ -323,6 +323,49 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "report_to_chief",
+    description:
+      "The team lead's single report to the chief: what the team finished and on what evidence, what it did not finish and why, what it needs, and its blockers. One bundle, one row, stamped with a digest by the server. Workers never use this: they send request_to_lead.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goal: { type: "string", minLength: 1, maxLength: 300, description: "What the team was asked to do." },
+        period: { type: "string", maxLength: 80, description: "The span this covers, e.g. 'today'." },
+        done: {
+          type: "array",
+          description: "Finished items. Each needs the evidence that proves it.",
+          items: {
+            type: "object",
+            properties: {
+              what: { type: "string", maxLength: 300 },
+              evidence: { type: "string", maxLength: 1000, description: "File, id, output or link." },
+            },
+            required: ["what", "evidence"],
+          },
+        },
+        not_done: {
+          type: "array",
+          description: "Items not finished, each with the reason it was not.",
+          items: {
+            type: "object",
+            properties: {
+              what: { type: "string", maxLength: 300 },
+              why: { type: "string", maxLength: 1000 },
+            },
+            required: ["what", "why"],
+          },
+        },
+        needs: { type: "array", items: { type: "string" }, description: "What the team needs next." },
+        blockers: {
+          type: "array",
+          items: { type: "string" },
+          description: "What stops it, if anything.",
+        },
+      },
+      required: ["goal"],
+    },
+  },
+  {
     name: "request_to_lead",
     description:
       "Worker asks own lead: state what you know, lack, and what counts as enough. Never the chief or another team.",

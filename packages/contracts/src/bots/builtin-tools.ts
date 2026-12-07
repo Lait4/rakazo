@@ -111,6 +111,7 @@ export const BUILTIN_TOOL_NAMES = [
   "create_team",
   "assign_bot_to_team",
   "request_to_chief",
+  "report_to_chief",
   "request_to_lead",
   "assign_work",
   "list_chief_requests",

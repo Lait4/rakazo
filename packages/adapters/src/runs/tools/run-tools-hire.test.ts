@@ -865,3 +865,90 @@ describe("resolve_chief_request (0028)", () => {
     );
   });
 });
+
+describe("report_to_chief", () => {
+  function reportCtx(options: { isTeamLead?: boolean; teamId?: string | null } = {}) {
+    const create = vi.fn(async (input: { data: Record<string, unknown> }) => ({
+      id: "report-1",
+      ...input.data,
+    }));
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: {
+            findUnique: async () => ({
+              isTeamLead: options.isTeamLead ?? true,
+              teamId: options.teamId === undefined ? "team-1" : options.teamId,
+              name: "Lead",
+            }),
+            findFirst: async () => ({ id: "chief-1", name: "Chief" }),
+          },
+          workRequest: { findUnique: async () => null, create },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: { id: "lead-1", name: "Lead", spaceId: "space-1" },
+      thread: { id: "thread-1" },
+    };
+    const call = (args: Record<string, unknown>) =>
+      hireTools.report_to_chief!(
+        ctx as never,
+        {
+          name: "report_to_chief",
+          args,
+          effectKey: "effect-report-1",
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+    return { call, create };
+  }
+
+  it("files the bundle with its evidence and a digest of the stored fields", async () => {
+    const { call, create } = reportCtx();
+    const result = (await call({
+      goal: "أضف بوت عتاد",
+      done: [{ what: "مسح المزوّدين", evidence: "providers.md السطور 1-40" }],
+      not_done: [{ what: "اختبار الدفع", why: "لا مفتاح" }],
+      needs: ["مفتاح اختبار"],
+      blockers: ["لا صلاحية"],
+    })) as { ok: boolean; digest: string; done: number };
+
+    expect(result.ok).toBe(true);
+    expect(result.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(result.done).toBe(1);
+    const data = create.mock.calls[0]![0].data as Record<string, string>;
+    expect(data.kind).toBe("report");
+    expect(data.summary).toBe("أضف بوت عتاد");
+    expect(data.evidence).toContain("providers.md");
+    expect(data.details).toContain("لم يُنجز");
+    expect(data.details).toContain(result.digest);
+    expect(data.teamId).toBe("team-1");
+  });
+
+  it("refuses a finished item with no evidence", async () => {
+    const { call, create } = reportCtx();
+    await expect(
+      call({ goal: "شيء", done: [{ what: "بلا دليل" }] }),
+    ).resolves.toEqual({ error: "Every done item needs evidence: بلا دليل" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unfinished item with no reason and an empty bundle", async () => {
+    const { call, create } = reportCtx();
+    await expect(
+      call({ goal: "شيء", not_done: [{ what: "مهمة" }] }),
+    ).resolves.toEqual({ error: "Every not_done item needs a reason: مهمة" });
+    await expect(call({ goal: "شيء", done: [], not_done: [] })).resolves.toEqual({
+      error: "A report needs at least one done or not_done item.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bot that is not a team lead", async () => {
+    const { call, create } = reportCtx({ isTeamLead: false });
+    await expect(call({ goal: "شيء", done: [{ what: "أ", evidence: "ب" }] })).resolves.toEqual({
+      error: "Only a team lead reports to the chief. Workers use request_to_lead.",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+});

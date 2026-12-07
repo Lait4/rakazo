@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -594,6 +595,7 @@ const REQUEST_KINDS = new Set([
   "information",
   "budget",
   "work",
+  "report",
   "other",
 ]);
 
@@ -609,17 +611,18 @@ async function fileRequest(
   call: ToolCall,
   target: RequestTarget,
   kindOverride?: string,
+  bundle?: { summary: string; details: string; evidence: string; unknowns: string },
 ) {
   const { deps, run, bot, thread } = ctx;
   const { args, effectKey } = call;
   const kind = kindOverride ?? String(args.kind ?? "other");
   if (!REQUEST_KINDS.has(kind))
     return { error: `kind must be one of ${[...REQUEST_KINDS].join(", ")}.` };
-  const summary = String(args.summary ?? "")
+  const summary = (bundle?.summary ?? String(args.summary ?? ""))
     .trim()
     .slice(0, 300);
   if (!summary) return { error: "summary is required." };
-  const details = args.details ? String(args.details).trim().slice(0, 4000) : undefined;
+  const details = bundle?.details ?? (args.details ? String(args.details).trim().slice(0, 4000) : undefined);
 
   const parentId = args.parent_request_id ? String(args.parent_request_id) : undefined;
   let depth = 0;
@@ -678,8 +681,13 @@ async function fileRequest(
       summary,
       details: details ?? null,
       inputs: args.inputs ? String(args.inputs).trim().slice(0, 4000) : null,
-      unknowns: args.unknowns ? String(args.unknowns).trim().slice(0, 2000) : null,
+      unknowns: (bundle?.unknowns || args.unknowns
+        ? String(bundle?.unknowns ?? args.unknowns).trim().slice(0, 2000)
+        : null),
       acceptance: args.acceptance ? String(args.acceptance).trim().slice(0, 1000) : null,
+      evidence: bundle?.evidence || args.evidence
+        ? String(bundle?.evidence || args.evidence).trim().slice(0, 4000)
+        : null,
       dedupeKey,
     },
   });
@@ -774,6 +782,126 @@ async function requestToChief(ctx: RunContext, call: ToolCall) {
   });
   if ("error" in filed) return call.finish(filed);
   return call.finish({ ...filed, chief: chief.name });
+}
+
+/**
+ * The lead's report to the chief: one bundle, one row, one digest.
+ *
+ * A report is not a conversation. It says what the team finished and on what evidence, what it
+ * did not finish and why, and what it needs next; the chief reads it instead of asking. The
+ * digest is computed here, from the stored fields, so the row cannot be edited in place without
+ * the digest disagreeing with it.
+ *
+ * Every finished item must carry evidence and every unfinished one must carry a reason. A report
+ * that has neither items is refused: an empty bundle tells the chief nothing and still costs it
+ * a turn.
+ */
+async function reportToChief(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot } = ctx;
+  const live = await deps.prisma.bot.findUnique({
+    where: { id: bot.id },
+    select: { isTeamLead: true, teamId: true, name: true },
+  });
+  if (!live) return call.finish({ error: "This bot no longer exists." });
+  if (!live.isTeamLead || !live.teamId)
+    return call.finish({ error: "Only a team lead reports to the chief. Workers use request_to_lead." });
+
+  const chief = await deps.prisma.bot.findFirst({
+    where: { spaceId: run.spaceId, isChief: true, archivedAt: null },
+    select: { id: true, name: true },
+  });
+  if (!chief) return call.finish({ error: "This space has no chief to receive the report." });
+
+  const goal = String(call.args.goal ?? "").trim().slice(0, 300);
+  if (!goal) return call.finish({ error: "goal is required: what the team was asked to do." });
+
+  const list = (value: unknown, limit: number) =>
+    Array.isArray(value)
+      ? value
+          .map((item) => String(item ?? "").trim().slice(0, limit))
+          .filter(Boolean)
+      : [];
+  const doneRaw = Array.isArray(call.args.done) ? call.args.done : [];
+  const notDoneRaw = Array.isArray(call.args.not_done) ? call.args.not_done : [];
+  const objects = (rows: unknown[]) =>
+    rows
+      .map((row) => (row && typeof row === "object" ? (row as Record<string, unknown>) : {}))
+      .map((row) => ({
+        what: String(row.what ?? "").trim().slice(0, 300),
+        detail: String(row.evidence ?? row.why ?? "").trim().slice(0, 1000),
+      }))
+      .filter((row) => row.what);
+  const done = objects(doneRaw);
+  const notDone = objects(notDoneRaw);
+  if (!done.length && !notDone.length)
+    return call.finish({ error: "A report needs at least one done or not_done item." });
+  const missingEvidence = done.filter((row) => !row.detail).map((row) => row.what);
+  if (missingEvidence.length)
+    return call.finish({
+      error: `Every done item needs evidence: ${missingEvidence.join("; ")}`,
+    });
+  const missingReason = notDone.filter((row) => !row.detail).map((row) => row.what);
+  if (missingReason.length)
+    return call.finish({ error: `Every not_done item needs a reason: ${missingReason.join("; ")}` });
+
+  const needs = list(call.args.needs, 300);
+  const blockers = list(call.args.blockers, 300);
+  const period = String(call.args.period ?? "").trim().slice(0, 80);
+
+  const lines = [
+    `الأمر: ${goal}`,
+    period ? `الفترة: ${period}` : "",
+    done.length ? `أُنجز:\n${done.map((row) => `- ${row.what} — الدليل: ${row.detail}`).join("\n")}` : "أُنجز: لا شيء",
+    notDone.length ? `لم يُنجز:\n${notDone.map((row) => `- ${row.what} — السبب: ${row.detail}`).join("\n")}` : "",
+    needs.length ? `الاحتياج: ${needs.join("؛ ")}` : "",
+    blockers.length ? `العوائق: ${blockers.join("؛ ")}` : "",
+  ].filter(Boolean);
+  const details = lines.join("\n\n").slice(0, 4000);
+  const evidence = done
+    .map((row) => `${row.what}: ${row.detail}`)
+    .join("\n")
+    .slice(0, 4000);
+
+  // The digest covers the stored bundle and who filed it, so a changed field shows up.
+  const digest = `sha256:${createHash("sha256")
+    .update(
+      JSON.stringify({
+        goal,
+        done,
+        notDone,
+        needs,
+        blockers,
+        period,
+        teamId: live.teamId,
+        botId: bot.id,
+        runId: run.id,
+      }),
+    )
+    .digest("hex")}`;
+
+  const filed = await fileRequest(
+    ctx,
+    call,
+    { botId: chief.id, name: chief.name, teamId: live.teamId },
+    "report",
+    {
+      summary: goal,
+      details: `${details}\n\nالبصمة: ${digest}`,
+      evidence,
+      unknowns: [...blockers, ...needs].join("؛ "),
+    },
+  );
+  if ("error" in filed) return call.finish(filed);
+  await recordAuditEvent({
+    action: "team.report.filed",
+    actor: { type: "bot", id: bot.id, label: live.name },
+    spaceId: run.spaceId,
+    target: { type: "team", id: live.teamId },
+    runId: run.id,
+    threadId: ctx.thread.id,
+    metadata: { digest, done: done.length, notDone: notDone.length },
+  });
+  return call.finish({ ...filed, digest, chief: chief.name, done: done.length, not_done: notDone.length });
 }
 
 /**
@@ -1332,6 +1460,7 @@ export const hireTools: ToolHandlers = {
   create_team: createTeam,
   assign_bot_to_team: assignBotToTeam,
   request_to_chief: requestToChief,
+  report_to_chief: reportToChief,
   request_to_lead: requestToLead,
   assign_work: assignWork,
   list_chief_requests: listChiefRequests,

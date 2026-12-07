@@ -24,6 +24,7 @@ import type { SavedDeploymentModel } from "./deployment-model.js";
 import { adminDeploymentModel } from "./deployment-model.js";
 import type { ModelChoice, ModelCredential } from "./model-selection.js";
 import { findConnectedModelCredential } from "./model-selection.js";
+import { loadModelHealth, orderByModelHealth } from "./model-health.js";
 
 export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
 
@@ -91,20 +92,44 @@ export async function effectiveModelRole(
   prisma: Pick<
     PrismaClient,
     "spaceModelRoleChoice" | "userModelRoleChoice" | "spaceSettingOverride"
-  >,
+  > & { run?: PrismaClient["run"] },
   scope: { userId: string; spaceId: string },
   role: ModelRole,
   defaults: DeploymentModelDefaults,
   requested?: SettingsScope,
 ): Promise<EffectiveModelRole> {
   const own = await appliedModelRole(prisma, scope, role, requested);
-  if (own.primary) return { ...own, primarySource: "member" };
-  const deployment = deploymentModelRole(role, defaults);
-  return {
-    primary: deployment.primary,
-    backups: own.backups.length ? own.backups : deployment.backups,
-    primarySource: deployment.primary ? "deployment" : null,
-  };
+  const base: EffectiveModelRole = own.primary
+    ? { ...own, primarySource: "member" }
+    : ((deployment) => ({
+        primary: deployment.primary,
+        backups: own.backups.length ? own.backups : deployment.backups,
+        primarySource: deployment.primary ? "deployment" : null,
+      }))(deploymentModelRole(role, defaults));
+  return startOnWorkingModel(prisma, scope, base);
+}
+
+/**
+ * The order the runs actually use: models known to work lead, the ones that just died wait.
+ * Nothing is rewritten in the member's settings — the next run simply starts on a model that
+ * answered recently, and the member's own first choice returns once its verdict expires.
+ */
+async function startOnWorkingModel(
+  prisma: { run?: PrismaClient["run"] },
+  scope: { userId: string; spaceId: string },
+  role: EffectiveModelRole,
+): Promise<EffectiveModelRole> {
+  if (!prisma.run) return role;
+  const choices = [...(role.primary ? [role.primary] : []), ...role.backups];
+  if (choices.length < 2) return role;
+  const health = await loadModelHealth(prisma as Pick<PrismaClient, "run">, {
+    spaceId: scope.spaceId,
+  }).catch(() => null);
+  if (!health?.size) return role;
+  const ordered = orderByModelHealth(choices, health);
+  const changed = ordered.some((choice, index) => choice !== choices[index]);
+  if (!changed) return role;
+  return { ...role, primary: ordered[0] ?? null, backups: ordered.slice(1) };
 }
 
 /** Whether the member's own-key organization still has some of its one-time credit grant. */
