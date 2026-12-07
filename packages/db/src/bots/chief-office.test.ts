@@ -16,6 +16,7 @@ const created: { kind: string; data: Record<string, unknown> }[] = [];
 function fakePrisma(chiefExists = false) {
   created.length = 0;
   const spawnKeys = new Set<string>();
+  const sections: { id: string; name: string }[] = [];
   const prisma = {
     bot: {
       findFirst: vi.fn(async ({ where }: { where?: { spawnKey?: string; id?: string } } = {}) => {
@@ -34,6 +35,18 @@ function fakePrisma(chiefExists = false) {
       findFirst: vi.fn(async () => ({ id: "team-old", leadBotId: "lead-old" })),
       create: vi.fn(async () => ({ id: "team-1" })),
       update: vi.fn(async () => ({})),
+    },
+    botSection: {
+      findFirst: vi.fn(async ({ where }: { where: { name: string } }) => {
+        const found = sections.find((section) => section.name === where.name);
+        return found ? { id: found.id } : null;
+      }),
+      create: vi.fn(async ({ data }: { data: { name: string } }) => {
+        const section = { id: `section-${sections.length + 1}`, name: data.name };
+        sections.push(section);
+        return { id: section.id };
+      }),
+      count: vi.fn(async () => sections.length),
     },
   } as unknown as PrismaClient;
   const createBot = vi.fn(
@@ -108,6 +121,17 @@ describe("ensureChiefOffice", () => {
       .filter((data) => data?.teamId === "team-1");
     expect(teamUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 1);
     expect(teamUpdates.filter((data) => data?.isTeamLead)).toHaveLength(1);
+
+    // The team is one visible group: the lead and its seven workers sit in a single section
+    // named after the team, so the roster shows the group instead of eight loose bots.
+    const sectionUpdates = created
+      .map((entry) => entry.data as { where?: { id?: string }; data?: { sectionId?: string } })
+      .filter((entry) => entry.data?.sectionId);
+    expect(sectionUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 1);
+    expect(sectionUpdates.map((entry) => entry.where?.id).sort()).toEqual(
+      ["lead-1", ...ORG_TEAM_MEMBERS.map((member) => `worker-${member.key}`)].sort(),
+    );
+    expect(sectionUpdates[0]!.data!.sectionId).toBe("section-1");
   });
 
   it("fills a partial team without duplicating a member", async () => {
@@ -119,6 +143,11 @@ describe("ensureChiefOffice", () => {
     const second = await ensureOrgTeamMembers(prisma, input, { repos });
     expect(second.createdNames).toEqual([]);
     expect(createBot).not.toHaveBeenCalled();
+    // A retry reuses the group instead of creating a second one with the same name.
+    expect(
+      (prisma as unknown as { botSection: { create: { mock: { calls: unknown[] } } } }).botSection
+        .create.mock.calls,
+    ).toHaveLength(1);
   });
 
   it("writes nothing when the Space already has a Chief", async () => {

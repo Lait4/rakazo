@@ -118,13 +118,17 @@ export async function ensureOrgTeamMembers(
     isDeploymentOwner: false,
   };
   const createdNames: string[] = [];
+  const memberIds: string[] = [];
   for (const member of ORG_TEAM_MEMBERS) {
     const spawnKey = `org-worker:${input.teamId}:${member.key}`;
     const existing = await prisma.bot.findFirst({
       where: { spaceId: input.spaceId, spawnKey },
       select: { id: true },
     });
-    if (existing) continue;
+    if (existing) {
+      memberIds.push(existing.id);
+      continue;
+    }
     const worker = await repos.createBot(actor, {
       name: member.name,
       description: member.description,
@@ -134,7 +138,30 @@ export async function ensureOrgTeamMembers(
       spawnKey,
     });
     await prisma.bot.update({ where: { id: worker.id }, data: { teamId: input.teamId } });
+    memberIds.push(worker.id);
     createdNames.push(member.name);
   }
+
+  // The roster is one visible group in the sidebar, not eight loose bots. A bot section is the
+  // system's own grouping: the same collapsible header other sections use, shared by the team.
+  const sectionName = CHIEF_OFFICE.teamName;
+  const section =
+    (await prisma.botSection.findFirst({
+      where: { spaceId: input.spaceId, name: sectionName },
+      select: { id: true },
+    })) ??
+    (await prisma.botSection.create({
+      data: {
+        spaceId: input.spaceId,
+        userId: input.userId,
+        name: sectionName,
+        position: await prisma.botSection.count({ where: { spaceId: input.spaceId } }),
+      },
+      select: { id: true },
+    }));
+  for (const botId of [input.leadId, ...memberIds]) {
+    await prisma.bot.update({ where: { id: botId }, data: { sectionId: section.id } });
+  }
+
   return { createdNames };
 }
