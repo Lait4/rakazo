@@ -1,17 +1,30 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../generated/prisma/client.js";
-import { CHIEF_CONSTITUTION, CHIEF_OFFICE } from "./chief-constitution.js";
+import {
+  CHIEF_CONSTITUTION,
+  CHIEF_OFFICE,
+  CHIEF_OFFICE_CHARTER,
+  ORG_TEAM_MEMBERS,
+  orgTeamLeadInstructions,
+} from "./chief-constitution.js";
 import type { ChiefOfficeRepos } from "./chief-office.js";
-import { ensureChiefOffice } from "./chief-office.js";
+import { ensureChiefOffice, ensureOrgTeamMembers } from "./chief-office.js";
 
 const created: { kind: string; data: Record<string, unknown> }[] = [];
 
 function fakePrisma(chiefExists = false) {
   created.length = 0;
+  const spawnKeys = new Set<string>();
   const prisma = {
     bot: {
-      findFirst: vi.fn(async () => (chiefExists ? { id: "chief-old" } : null)),
+      findFirst: vi.fn(async ({ where }: { where?: { spawnKey?: string; id?: string } } = {}) => {
+        if (where?.spawnKey) {
+          return spawnKeys.has(where.spawnKey) ? { id: where.spawnKey } : null;
+        }
+        if (where?.id) return { id: where.id };
+        return chiefExists ? { id: "chief-old" } : null;
+      }),
       update: vi.fn(async ({ where, data }: never) => {
         created.push({ kind: "bot.update", data: { where, data } as never });
         return {};
@@ -23,16 +36,29 @@ function fakePrisma(chiefExists = false) {
       update: vi.fn(async () => ({})),
     },
   } as unknown as PrismaClient;
-  const createBot = vi.fn(async (_actor: unknown, input: { name: string }) => ({
-    id: input.name === CHIEF_OFFICE.chiefName ? "chief-1" : "lead-1",
-    name: input.name,
-    threadId: "t",
-  }));
+  const createBot = vi.fn(
+    async (
+      _actor: unknown,
+      input: { name: string; spawnKey?: string },
+    ): Promise<{ id: string; name: string; threadId: string }> => {
+      if (input.spawnKey) spawnKeys.add(input.spawnKey);
+      return {
+        id:
+          input.name === CHIEF_OFFICE.chiefName
+            ? "chief-1"
+            : input.name === CHIEF_OFFICE.leadName
+              ? "lead-1"
+              : `worker-${input.spawnKey?.split(":").at(-1)}`,
+        name: input.name,
+        threadId: "t",
+      };
+    },
+  );
   return { prisma, repos: { createBot } as unknown as ChiefOfficeRepos, createBot };
 }
 
 describe("ensureChiefOffice", () => {
-  it("creates the Chief, the organizing team and its lead, in one pass", async () => {
+  it("creates the Chief and the eight-member organizing team in one pass", async () => {
     const { prisma, repos, createBot } = fakePrisma();
     const result = await ensureChiefOffice(prisma, { spaceId: "s1", userId: "u1" }, { repos });
     expect(result).toEqual({
@@ -41,22 +67,58 @@ describe("ensureChiefOffice", () => {
       teamId: "team-1",
       leadId: "lead-1",
     });
-    const names = createBot.mock.calls.map(
-      ([, input]) => (input as unknown as { name: string }).name,
-    );
-    expect(names).toEqual([CHIEF_OFFICE.chiefName, CHIEF_OFFICE.leadName]);
-    const chiefCall = createBot.mock.calls[0]![1] as unknown as {
+    const calls = createBot.mock.calls.map(([, input]) => input);
+    expect(calls.map((input) => input.name)).toEqual([
+      CHIEF_OFFICE.chiefName,
+      CHIEF_OFFICE.leadName,
+      ...ORG_TEAM_MEMBERS.map((member) => member.name),
+    ]);
+    const chiefCall = calls[0]! as unknown as {
       instructions: string;
       fleetManagement: boolean;
     };
     expect(chiefCall.instructions).toBe(CHIEF_CONSTITUTION);
     expect(chiefCall.fleetManagement).toBe(true);
-    const leadCall = createBot.mock.calls[1]![1] as unknown as {
+    const leadCall = calls[1]! as unknown as {
       instructions: string;
       parentBotId: string;
     };
     expect(leadCall.instructions).toContain("team-1");
     expect(leadCall.parentBotId).toBe("chief-1");
+
+    // Every worker belongs to the lead and to the same team; none is a second lead.
+    for (const [index, member] of ORG_TEAM_MEMBERS.entries()) {
+      const call = calls[index + 2]! as unknown as {
+        instructions: string;
+        description: string;
+        parentBotId: string;
+        spawnKey: string;
+      };
+      expect(call.instructions.length).toBeGreaterThan(100);
+      expect(call.description).toBe(member.description);
+      expect(call.parentBotId).toBe("lead-1");
+      expect(call.spawnKey).toBe(`org-worker:team-1:${member.key}`);
+      expect(call.instructions).toContain("لا تكلم الرئيس العام");
+      expect(call.instructions).toContain("لا تعتمد ولا توظّف");
+      expect(call.instructions).toContain("تفويضًا ضيقًا مؤقتًا");
+      expect(call.instructions).toContain("البصمة");
+    }
+    const teamUpdates = created
+      .map((entry) => (entry.data as { data?: { teamId?: string; isTeamLead?: boolean } }).data)
+      .filter((data) => data?.teamId === "team-1");
+    expect(teamUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 1);
+    expect(teamUpdates.filter((data) => data?.isTeamLead)).toHaveLength(1);
+  });
+
+  it("fills a partial team without duplicating a member", async () => {
+    const { prisma, repos, createBot } = fakePrisma();
+    const input = { spaceId: "s1", userId: "u1", teamId: "team-1", leadId: "lead-1" };
+    const first = await ensureOrgTeamMembers(prisma, input, { repos });
+    expect(first.createdNames).toEqual(ORG_TEAM_MEMBERS.map((member) => member.name));
+    createBot.mockClear();
+    const second = await ensureOrgTeamMembers(prisma, input, { repos });
+    expect(second.createdNames).toEqual([]);
+    expect(createBot).not.toHaveBeenCalled();
   });
 
   it("writes nothing when the Space already has a Chief", async () => {
@@ -68,14 +130,19 @@ describe("ensureChiefOffice", () => {
       teamId: "team-old",
       leadId: "lead-old",
     });
-    expect(repos.createBot).not.toHaveBeenCalled();
+    expect(createBot).not.toHaveBeenCalled();
   });
 
-  it("keeps the constitution the file says", async () => {
+  it("keeps the constitution and the team's rules the files say", async () => {
     const file = await readFile(
       new URL("../../../../config/chief-constitution.md", import.meta.url),
       "utf8",
     );
     expect(CHIEF_CONSTITUTION.trim()).toBe(file.trim());
+    expect(orgTeamLeadInstructions("team-1")).toContain("أنت المرسل الوحيد للرئيس العام");
+    expect(orgTeamLeadInstructions("team-1")).toContain("ولا تقدر تعدّلها أو تحذفها");
+    expect(CHIEF_OFFICE_CHARTER).toContain("المالك يطلق");
+    expect(ORG_TEAM_MEMBERS).toHaveLength(7);
+    expect(new Set(ORG_TEAM_MEMBERS.map((member) => member.name)).size).toBe(7);
   });
 });

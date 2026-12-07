@@ -5,6 +5,7 @@ import {
   CHIEF_DESCRIPTION,
   CHIEF_OFFICE,
   CHIEF_OFFICE_CHARTER,
+  ORG_TEAM_MEMBERS,
   orgTeamLeadInstructions,
 } from "./chief-constitution.js";
 
@@ -19,8 +20,9 @@ export type ChiefOfficeResult = {
 };
 
 /**
- * A new Space starts with the layer that organizes it: its Chief, and the team that builds teams.
- * The Chief has no model and no permissions of its own; those arrive with the owner's configuration.
+ * A new Space starts with the layer that organizes it: its Chief, and the eight-member team that
+ * proposes and designs teams. The Chief has no model and no permissions of its own; those arrive
+ * with the owner's configuration.
  * Idempotent: a Space that already has a Chief is left exactly as it is.
  */
 export async function ensureChiefOffice(
@@ -88,5 +90,51 @@ export async function ensureChiefOffice(
   await prisma.bot.update({ where: { id: lead.id }, data: { teamId: team.id, isTeamLead: true } });
   await prisma.team.update({ where: { id: team.id }, data: { leadBotId: lead.id } });
 
+  // The proposing team is born whole: one lead and the seven workers that carry its cycle.
+  await ensureOrgTeamMembers(
+    prisma,
+    { spaceId: input.spaceId, userId: input.userId, teamId: team.id, leadId: lead.id },
+    { repos },
+  );
+
   return { created: true, chiefId: chief.id, teamId: team.id, leadId: lead.id };
+}
+
+/**
+ * Fills the seven permanent workers of the proposing team. Each spawn key is fixed, so a retry
+ * after a partial create completes the team instead of duplicating a member. Used at bootstrap
+ * and by a one-off backfill of Spaces created before the team had its full roster.
+ */
+export async function ensureOrgTeamMembers(
+  prisma: PrismaClient,
+  input: { spaceId: string; userId: string; teamId: string; leadId: string },
+  deps: { repos?: ChiefOfficeRepos } = {},
+): Promise<{ createdNames: string[] }> {
+  const repos = deps.repos ?? createRepos(prisma);
+  const actor = {
+    userId: input.userId,
+    spaceId: input.spaceId,
+    email: "",
+    isDeploymentOwner: false,
+  };
+  const createdNames: string[] = [];
+  for (const member of ORG_TEAM_MEMBERS) {
+    const spawnKey = `org-worker:${input.teamId}:${member.key}`;
+    const existing = await prisma.bot.findFirst({
+      where: { spaceId: input.spaceId, spawnKey },
+      select: { id: true },
+    });
+    if (existing) continue;
+    const worker = await repos.createBot(actor, {
+      name: member.name,
+      description: member.description,
+      instructions: member.instructions,
+      notifyOnFinish: true,
+      parentBotId: input.leadId,
+      spawnKey,
+    });
+    await prisma.bot.update({ where: { id: worker.id }, data: { teamId: input.teamId } });
+    createdNames.push(member.name);
+  }
+  return { createdNames };
 }
