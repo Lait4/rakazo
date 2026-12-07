@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -74,6 +76,8 @@ async function cleanup() {
 }
 
 beforeEach(() => {
+  i18n.load("en", {});
+  i18n.activate("en");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   vi.stubGlobal(
     "fetch",
@@ -106,11 +110,13 @@ it("marks onboarding as usable for the desktop only once a step shows", async ()
   const root = mountRoot(host);
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   const marked = () => host.querySelector('[data-rakazo-surface="onboarding"]');
@@ -130,11 +136,13 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   const root = mountRoot();
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () =>
@@ -153,7 +161,7 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-  await change("OpenAI-compatible server URL", "https://models.example.test/v1");
+  await change("Compatible server URL", "https://models.example.test/v1");
   await act(async () =>
     vi.waitFor(() => expect(rpc.models.probeOpenAiCompatible).toHaveBeenCalled()),
   );
@@ -182,17 +190,88 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
 });
 
+it("fetches the model list from onboarding and shows the connection steps in order", async () => {
+  const probe = vi.mocked(rpc.models.probeOpenAiCompatible);
+  probe.mockReset();
+  probe.mockResolvedValue({
+    models: Array.from({ length: 11 }, (_, index) => `found-${index}`),
+  });
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  expect([...document.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
+    "Provider",
+  ]);
+  await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => option.textContent === "OpenAI-compatible")!
+      .click(),
+  );
+  expect([...document.querySelectorAll("h2")].map((heading) => heading.textContent)).toEqual([
+    "Provider",
+    "Server",
+    "Access",
+    "Model",
+  ]);
+  const fetchBeforeUrl = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Fetch models",
+  )!;
+  expect(fetchBeforeUrl.disabled).toBe(true);
+  expect(document.body.textContent).toContain("Enter the server URL and API key first");
+  const input = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Compatible server URL"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      "https://models.example.test/v1",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const fetch = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Fetch models",
+  )!;
+  expect(fetch.disabled).toBe(false);
+  probe.mockClear();
+  await act(async () => fetch.click());
+  expect(probe).toHaveBeenCalledTimes(1);
+  expect(probe).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      baseUrl: "https://models.example.test/v1",
+      apiProtocol: "chat-completions",
+    }),
+  );
+  await act(async () =>
+    vi.waitFor(() => expect(document.body.textContent).toContain("11 models found")),
+  );
+});
+
 it("offers the plans when Rakazo credits are chosen with no credits on the account", async () => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () =>
@@ -230,13 +309,15 @@ it.each([
   const root = mountRoot();
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Router />
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-          <Route path="/sign-in" element={null} />
-        </Routes>
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Router />
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+            <Route path="/sign-in" element={null} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () => router.navigate("/sign-in"));
@@ -260,13 +341,15 @@ it.each([
   }
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-          <Route path="/app/*" element={null} />
-        </Routes>
-        <Location />
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+            <Route path="/app/*" element={null} />
+          </Routes>
+          <Location />
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () =>
@@ -289,13 +372,15 @@ it("keeps the linked pricing plan when onboarding takes a user with access to th
   const search = "?plans=pro&interval=month";
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={[`/onboarding${search}`]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-          <Route path="/app/*" element={null} />
-        </Routes>
-        <Location />
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={[`/onboarding${search}`]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+            <Route path="/app/*" element={null} />
+          </Routes>
+          <Location />
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () =>
@@ -312,11 +397,13 @@ it("cleans up the account session before the browser globals are torn down", asy
   const root = mountRoot();
   await act(async () =>
     root.render(
-      <MemoryRouter initialEntries={["/onboarding"]}>
-        <Routes>
-          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <I18nProvider i18n={i18n}>
+        <MemoryRouter initialEntries={["/onboarding"]}>
+          <Routes>
+            <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>,
     ),
   );
   await act(async () =>

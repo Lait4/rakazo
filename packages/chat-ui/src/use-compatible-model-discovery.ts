@@ -52,6 +52,7 @@ export function useCompatibleModelDiscovery(
 
   return {
     discoverModels,
+    discoveryReady: Boolean(discovery),
     modelProbe,
     probeError,
     probeModels,

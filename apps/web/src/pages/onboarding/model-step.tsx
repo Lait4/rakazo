@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ModelApiProtocol } from "@rakazo/contracts";
 import { MODEL_API_PROTOCOLS } from "@rakazo/contracts";
 import { isUnlistedCompatibleModel } from "@rakazo/core";
@@ -6,6 +6,7 @@ import {
   Button,
   Disclosure,
   Input,
+  SectionHeading,
   Select,
   SelectContent,
   SelectGroup,
@@ -14,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@rakazo/ui-web";
+import type { ReactNode } from "react";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
@@ -67,10 +69,14 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
-      <div className="mt-8 block text-body font-medium text-foreground">
-        <span>
+      <p className="mt-2 text-body text-muted-foreground">
+        <Trans>One connection is enough to get started. You can add more later in Settings.</Trans>
+      </p>
+
+      <section className="mt-8">
+        <SectionHeading as="h2" variant="label">
           <Trans>Provider</Trans>
-        </span>
+        </SectionHeading>
         <Select
           value={providerValue}
           onValueChange={(value) => {
@@ -102,129 +108,163 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
             </SelectGroup>
           </SelectContent>
         </Select>
-      </div>
+      </section>
+
       {provider ? (
         <>
           {isOpenAiCompatible && !endpointPreset ? (
-            <CompatibleServerUrl model={model} fieldId={fieldId} />
+            <StepSection title={t`Server`} hint={t`Rakazo reads the model list from this address.`}>
+              <CompatibleServerUrl model={model} fieldId={fieldId} />
+            </StepSection>
           ) : null}
-          {subscriptionSignIn ? <SubscriptionSignIn model={model} /> : null}
+          {subscriptionSignIn ? (
+            <StepSection title={t`Sign in`}>
+              <SubscriptionSignIn model={model} />
+            </StepSection>
+          ) : null}
           {needsRouting && acceptsKey ? (
-            <div className="mt-4 grid gap-4">
-              <label
-                htmlFor={`${fieldId}-account-id`}
-                className="block text-body font-medium text-foreground"
-              >
-                {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
-                <Input
-                  id={`${fieldId}-account-id`}
-                  value={needsProject ? projectId : accountId}
-                  onChange={(event) =>
-                    (needsProject ? setProjectId : setAccountId)(event.target.value)
-                  }
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="mt-2"
-                />
-              </label>
-              {needsGateway || needsProject ? (
+            <StepSection title={t`Routing`}>
+              <div className="grid gap-4">
                 <label
-                  htmlFor={`${fieldId}-gateway-id`}
+                  htmlFor={`${fieldId}-account-id`}
                   className="block text-body font-medium text-foreground"
                 >
-                  {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                  {needsProject ? <Trans>Project ID</Trans> : <Trans>Account ID</Trans>}
                   <Input
-                    id={`${fieldId}-gateway-id`}
-                    value={needsProject ? region : gatewayId}
+                    id={`${fieldId}-account-id`}
+                    value={needsProject ? projectId : accountId}
                     onChange={(event) =>
-                      (needsProject ? setRegion : setGatewayId)(event.target.value)
+                      (needsProject ? setProjectId : setAccountId)(event.target.value)
                     }
                     autoComplete="off"
                     spellCheck={false}
                     className="mt-2"
                   />
                 </label>
-              ) : null}
-            </div>
+                {needsGateway || needsProject ? (
+                  <label
+                    htmlFor={`${fieldId}-gateway-id`}
+                    className="block text-body font-medium text-foreground"
+                  >
+                    {needsProject ? <Trans>Region</Trans> : <Trans>Gateway ID</Trans>}
+                    <Input
+                      id={`${fieldId}-gateway-id`}
+                      value={needsProject ? region : gatewayId}
+                      onChange={(event) =>
+                        (needsProject ? setRegion : setGatewayId)(event.target.value)
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="mt-2"
+                    />
+                  </label>
+                ) : null}
+              </div>
+            </StepSection>
           ) : null}
           {acceptsKey ? (
-            isOpenAiCompatible ? (
-              <CompatibleKeyField
-                className="mt-4 block text-body text-muted-foreground"
-                keyRequired={compatibleKeyRequired}
-              >
-                <Input
-                  aria-label={t`API key`}
-                  value={apiKey}
-                  onChange={(e) => updateApiKey(e.target.value)}
-                  required={compatibleKeyRequired}
-                  placeholder={compatibleKeyRequired ? undefined : t`Optional`}
-                  type="password"
-                  autoComplete="new-password"
-                  className="mt-2"
-                />
-              </CompatibleKeyField>
-            ) : (
-              <label
-                htmlFor={`${fieldId}-api-key`}
-                className="mt-4 block text-body font-medium text-foreground"
-              >
-                {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
-                <Input
-                  id={`${fieldId}-api-key`}
-                  value={apiKey}
-                  onChange={(e) => updateApiKey(e.target.value)}
-                  placeholder="sk-…"
-                  type="password"
-                  autoComplete="new-password"
-                  className="mt-2"
-                />
-              </label>
-            )
+            <StepSection title={t`Access`}>
+              {isOpenAiCompatible ? (
+                <CompatibleKeyField
+                  className="block text-body text-muted-foreground"
+                  keyRequired={compatibleKeyRequired}
+                >
+                  <Input
+                    aria-label={t`API key`}
+                    value={apiKey}
+                    onChange={(e) => updateApiKey(e.target.value)}
+                    required={compatibleKeyRequired}
+                    placeholder={compatibleKeyRequired ? undefined : t`Optional`}
+                    type="password"
+                    autoComplete="new-password"
+                    className="mt-2"
+                  />
+                </CompatibleKeyField>
+              ) : (
+                <label
+                  htmlFor={`${fieldId}-api-key`}
+                  className="block text-body font-medium text-foreground"
+                >
+                  {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
+                  <Input
+                    id={`${fieldId}-api-key`}
+                    value={apiKey}
+                    onChange={(e) => updateApiKey(e.target.value)}
+                    placeholder="sk-…"
+                    type="password"
+                    autoComplete="new-password"
+                    className="mt-2"
+                  />
+                </label>
+              )}
+            </StepSection>
           ) : null}
-          {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
-          {!isOpenAiCompatible && acceptsKey && modelItems.length ? (
-            <div className="mt-6 block text-body text-foreground">
-              <span className="font-medium">
-                <Trans>Model</Trans>
-              </span>
-              <Select
-                value={selected?.id ?? modelId}
-                onValueChange={(value) => {
-                  if (typeof value !== "string" || !value) return;
-                  if (value === modelId) return;
-                  cancelOAuthAttempt("replaced");
-                  setModelId(value);
-                  setThinkingLevel(null);
-                }}
-                items={modelItems}
-              >
-                <SelectTrigger aria-label={t`Model`} className="mt-2 w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {modelsForProvider.map((entry) => (
-                      <SelectItem key={`${entry.provider}:${entry.id}`} value={entry.id}>
-                        {entry.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
+          {isOpenAiCompatible || (!isOpenAiCompatible && acceptsKey && modelItems.length) ? (
+            <StepSection title={t`Model`}>
+              {isOpenAiCompatible ? (
+                <CompatibleModelSelection model={model} />
+              ) : (
+                <div className="block text-body text-foreground">
+                  <Select
+                    value={selected?.id ?? modelId}
+                    onValueChange={(value) => {
+                      if (typeof value !== "string" || !value) return;
+                      if (value === modelId) return;
+                      cancelOAuthAttempt("replaced");
+                      setModelId(value);
+                      setThinkingLevel(null);
+                    }}
+                    items={modelItems}
+                  >
+                    <SelectTrigger aria-label={t`Model`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {modelsForProvider.map((entry) => (
+                          <SelectItem key={`${entry.provider}:${entry.id}`} value={entry.id}>
+                            {entry.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </StepSection>
           ) : null}
         </>
       ) : null}
       {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
       <Button
-        className="mt-6"
+        className="mt-8"
         disabled={!credits && !canSaveModel}
         onClick={() => void (credits ? fundWithCredits() : saveModel())}
       >
         <Trans>Continue</Trans>
       </Button>
     </div>
+  );
+}
+
+/** A bordered step keeps the connection form scannable: server, access, then model. */
+function StepSection({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="mt-6 border-t border-border pt-5">
+      <SectionHeading as="h2" variant="label">
+        {title}
+      </SectionHeading>
+      {hint ? <p className="mt-1 text-caption text-muted-foreground">{hint}</p> : null}
+      <div className="mt-3">{children}</div>
+    </section>
   );
 }
 
@@ -236,7 +276,7 @@ function CompatibleServerUrl({ model, fieldId }: { model: OnboardingModel; field
     label: protocol.title,
   }));
   return (
-    <div className="mt-4 block">
+    <div className="block">
       <label
         htmlFor={`${fieldId}-base-url`}
         className="block text-body font-medium text-foreground"
@@ -286,6 +326,7 @@ function CompatibleServerUrl({ model, fieldId }: { model: OnboardingModel; field
 function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
   const { t } = useLingui();
   const {
+    discoveryReady,
     endpointPreset,
     headerRows,
     manualModelId,
@@ -301,11 +342,34 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
   } = model;
 
   return (
-    <div className="mt-4 block text-body text-foreground">
+    <div className="block text-body text-foreground">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!discoveryReady || probing}
+          onClick={discoverModels}
+        >
+          <Trans>Fetch models</Trans>
+        </Button>
+        {probing ? (
+          <span className="text-caption text-muted-foreground" role="status">
+            <Trans>Fetching…</Trans>
+          </span>
+        ) : null}
+        {!probing && probeModels.length ? (
+          <span className="text-caption text-muted-foreground" role="status">
+            <Plural value={probeModels.length} one="# model found" other="# models found" />
+          </span>
+        ) : null}
+      </div>
+      {!discoveryReady ? (
+        <p className="mt-2 text-caption text-muted-foreground">
+          <Trans>Enter the server URL and API key first, then fetch.</Trans>
+        </p>
+      ) : null}
       <div className="mt-4 block">
-        <span className="font-medium">
-          <Trans>Model</Trans>
-        </span>
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
@@ -345,11 +409,6 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
       {isUnlistedCompatibleModel(modelId, probeModels) ? (
         <p className="mt-2 text-muted-foreground" role="status">
           <Trans>The server didn’t list this model.</Trans>
-        </p>
-      ) : null}
-      {probing ? (
-        <p className="mt-2 text-muted-foreground" role="status">
-          <Trans>Finding…</Trans>
         </p>
       ) : null}
       {probeError ? (
@@ -395,7 +454,7 @@ function SubscriptionSignIn({ model }: { model: OnboardingModel }) {
   } = model;
 
   return (
-    <div className="mt-4">
+    <div>
       <SubscriptionSignInSteps
         oauth={oauth}
         setup={selected?.signInSetup}
