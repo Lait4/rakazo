@@ -22,6 +22,11 @@ import { useModelConnectionForm } from "../model-settings/use-model-connection-f
 const CREDITS_OPTION = "__rakazo_credits__";
 /** Select value for a hosted compatible service; the rest of the value is its base URL. */
 const ENDPOINT_PRESET_OPTION = "endpoint-preset:";
+/**
+ * A custom Anthropic Messages endpoint. It is the same compatible connection as OpenAI's,
+ * offered by its name so the list shows both wires instead of one generic entry.
+ */
+const ANTHROPIC_COMPATIBLE_OPTION = "__rakazo_anthropic_compatible__";
 /** A provider whose catalog entry offers both sign-in and a key appears once per way to connect. */
 type ProviderAuth = "sign-in" | "key";
 
@@ -72,6 +77,7 @@ export function useOnboardingModel({
     accountId,
     apiKey,
     apiProtocol,
+    updateApiProtocol,
     baseUrl,
     connectionErrorText,
     compatibleKeyRequired,
@@ -159,13 +165,19 @@ export function useOnboardingModel({
         )
         .flatMap((entry) => {
           const item = { value: entry.provider, label: entry.providerName ?? entry.provider };
+          const compatible =
+            entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID
+              ? [{ value: ANTHROPIC_COMPATIBLE_OPTION, label: t`Anthropic-compatible` }]
+              : [];
           return [
             item,
+            ...compatible,
             ...(entry.endpointPresets ?? []).map((preset) => ({
               value: `${ENDPOINT_PRESET_OPTION}${preset.baseUrl}`,
               label: preset.name,
             })),
           ];
+          // The compatible entry stays first: it is the one that opens the custom form.
         }),
       (option) => option.value,
       (option) => option.label,
@@ -184,11 +196,13 @@ export function useOnboardingModel({
 
   const providerValue = credits
     ? CREDITS_OPTION
-    : endpointPreset
-      ? `${ENDPOINT_PRESET_OPTION}${endpointPreset.baseUrl}`
-      : provider
-        ? providerOptionValue(provider, providerAuth)
-        : null;
+    : isOpenAiCompatible && apiProtocol === "anthropic-messages" && !endpointPreset
+      ? ANTHROPIC_COMPATIBLE_OPTION
+      : endpointPreset
+        ? `${ENDPOINT_PRESET_OPTION}${endpointPreset.baseUrl}`
+        : provider
+          ? providerOptionValue(provider, providerAuth)
+          : null;
 
   function chooseProvider(value: string) {
     if (value === CREDITS_OPTION) {
@@ -200,6 +214,11 @@ export function useOnboardingModel({
       return;
     }
     setCredits(false);
+    if (value === ANTHROPIC_COMPATIBLE_OPTION) {
+      selectProvider(OPENAI_COMPATIBLE_PROVIDER_ID);
+      updateApiProtocol("anthropic-messages");
+      return;
+    }
     if (value.startsWith(ENDPOINT_PRESET_OPTION))
       selectProvider(OPENAI_COMPATIBLE_PROVIDER_ID, value.slice(ENDPOINT_PRESET_OPTION.length));
     else selectProvider(value);

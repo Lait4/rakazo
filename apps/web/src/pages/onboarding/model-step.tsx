@@ -1,4 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { ModelApiProtocol } from "@rakazo/contracts";
+import { MODEL_API_PROTOCOLS } from "@rakazo/contracts";
 import { isUnlistedCompatibleModel } from "@rakazo/core";
 import {
   Button,
@@ -228,22 +230,56 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
 
 function CompatibleServerUrl({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
   const { t } = useLingui();
+  const anthropicWire = model.apiProtocol === "anthropic-messages";
+  const protocolItems = MODEL_API_PROTOCOLS.map((protocol) => ({
+    value: protocol.key,
+    label: protocol.title,
+  }));
   return (
-    <label
-      htmlFor={`${fieldId}-base-url`}
-      className="mt-4 block text-body font-medium text-foreground"
-    >
-      <Trans>Server URL</Trans>
-      <Input
-        id={`${fieldId}-base-url`}
-        value={model.baseUrl}
-        onChange={(e) => model.updateBaseUrl(e.target.value)}
-        aria-label={t`OpenAI-compatible server URL`}
-        placeholder="http://127.0.0.1:8000/v1"
-        autoComplete="off"
-        className="mt-2"
-      />
-    </label>
+    <div className="mt-4 block">
+      <label
+        htmlFor={`${fieldId}-base-url`}
+        className="block text-body font-medium text-foreground"
+      >
+        <Trans>Server URL</Trans>
+        <Input
+          id={`${fieldId}-base-url`}
+          value={model.baseUrl}
+          onChange={(e) => model.updateBaseUrl(e.target.value)}
+          aria-label={t`Compatible server URL`}
+          placeholder={anthropicWire ? "http://127.0.0.1:8000" : "http://127.0.0.1:8000/v1"}
+          autoComplete="off"
+          className="mt-2"
+        />
+      </label>
+      <div className="mt-4 block text-body font-medium text-foreground">
+        <span>
+          <Trans>Protocol</Trans>
+        </span>
+        <Select
+          value={model.apiProtocol}
+          onValueChange={(value) => {
+            if (typeof value !== "string" || !value) return;
+            model.updateApiProtocol(value as ModelApiProtocol);
+          }}
+          items={protocolItems}
+        >
+          <SelectTrigger aria-label={t`Protocol`} className="mt-2 w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {protocolItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="mt-2 text-caption text-muted-foreground">
+          <Trans>An Anthropic-compatible endpoint speaks Anthropic Messages.</Trans>
+        </p>
+      </div>
+    </div>
   );
 }
 
