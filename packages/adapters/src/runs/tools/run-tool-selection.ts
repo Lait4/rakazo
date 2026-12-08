@@ -121,7 +121,6 @@ const GOVERNANCE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "agenda_update",
   // Organization tools from our changes 0029/0031/0033: a bot at work in a team, not a bakery bot.
   "review_work",
-  "request_hire",
   "approve_hire",
   "create_team",
   "assign_bot_to_team",

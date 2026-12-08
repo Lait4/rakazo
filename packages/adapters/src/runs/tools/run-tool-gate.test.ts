@@ -312,7 +312,7 @@ describe("gateToolCall: reserved actions need an owner grant", () => {
     process.env.RAKAZO_HIRING_MODE = "enforce";
     try {
       const outcome = await reservedGate({ name: "spawn_bot", args: { name: "Worker" } });
-      expect(JSON.stringify(outcome)).toContain("hiring chain");
+      expect(JSON.stringify(outcome)).toContain("the chief's decision alone");
     } finally {
       if (previous === undefined) delete process.env.RAKAZO_HIRING_MODE;
       else process.env.RAKAZO_HIRING_MODE = previous;

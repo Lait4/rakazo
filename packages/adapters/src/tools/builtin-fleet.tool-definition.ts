@@ -169,7 +169,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "run_subagent",
     description:
-      "Delegate a task to an independent subagent. Returns immediately; its result comes back later. You remain available to the user. Never call this to create a lasting bot; lasting bots follow request_hire then approve_hire.",
+      "Delegate a task to an independent subagent. Returns immediately; its result comes back later. You remain available to the user. Never call this to create a lasting bot; the chief appoints a lasting bot with approve_hire.",
     inputSchema: {
       type: "object",
       properties: {
@@ -214,7 +214,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "request_hire",
     description:
-      "Ask the chief to appoint a worker for your team. Only a team lead, only for its own team. No bot is created until the chief approves.",
+      "Removed. A team lead does not hire and does not request a hire; the chief decides and appoints. This call only returns that rule and files nothing.",
     inputSchema: {
       type: "object",
       properties: {
@@ -233,23 +233,31 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "approve_hire",
     description:
-      "The chief alone appoints a worker from a pending request. The new bot joins that team and records who appointed it.",
+      "The chief alone appoints a permanent worker. Pass team_id and role_name to appoint directly; the row records the reason. The new bot joins that team and records who appointed it. A team lead cannot appoint anyone.",
     inputSchema: {
       type: "object",
       properties: {
-        request_id: { type: "string", description: "Pending request id." },
+        request_id: { type: "string", description: "Pending request id, if one exists." },
+        team_id: { type: "string", description: "Team to join. Required without request_id." },
+        role_name: { type: "string", description: "Worker role. Required without request_id." },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description: "Tools the worker may use; everything else is turned off.",
+        },
+        reason: { type: "string", description: "Why this worker is needed." },
         name: { type: "string", description: "Worker name; defaults to role." },
         description: { type: "string" },
         instructions: { type: "string", description: "Private instructions." },
         prompt: { type: "string", description: "Optional first task." },
       },
-      required: ["request_id"],
+      additionalProperties: false,
     },
   },
   {
     name: "create_team",
     description:
-      "The chief creates a team with one permanent lead. Pass lead_bot_id to promote an existing bot, or lead_name to create the lead. The lead owns the team and asks for workers with request_hire.",
+      "The chief creates a team with one permanent lead. Pass lead_bot_id to promote an existing bot, or lead_name to create the lead. The lead owns the team and reports what it needs; only the chief appoints workers with approve_hire.",
     inputSchema: {
       type: "object",
       properties: {
@@ -303,7 +311,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "request_to_chief",
     description:
-      "A lead asks the chief for a permission, tool, bot or team change, information from another team, budget, or decision. Workers use request_hire.",
+      "A lead asks the chief for a permission, tool, bot or team change, information from another team, budget, or decision. Only the chief appoints workers; a lead raises the shortage in its report.",
     inputSchema: {
       type: "object",
       properties: {

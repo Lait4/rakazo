@@ -321,7 +321,7 @@ export async function gateToolCall(
     return {
       result: refusal(
         "spawn_requires_hire_chain",
-        "Creating a lasting bot goes through the team hiring chain: a team lead files request_hire and the chief approves it with approve_hire. Don't spawn one directly.",
+        "Creating a lasting bot is the chief's decision alone: it appoints with approve_hire. A team lead reports the shortage and cannot hire. Don't spawn one directly.",
       ),
     };
   }

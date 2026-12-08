@@ -274,11 +274,11 @@ const FOLLOW_UP_INSTRUCTION =
 
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
-  // With hiring enforced a lasting bot has one door: a lead files request_hire for its team,
+  // With hiring enforced a lasting bot has one door: the chief appoints with approve_hire,
   // the chief approves it with approve_hire. The old "call spawn_bot once and stop" line
   // contradicted that chain, so it is gone while the chain is the law.
   if ((process.env.RAKAZO_HIRING_MODE ?? "off") === "enforce")
-    return "A lasting bot is created only through the hiring chain: a team lead files request_hire, the chief approves it with approve_hire. Do not call spawn_bot directly.";
+    return "A lasting bot is created only by the chief, which appoints it with approve_hire (team_id, role_name, tools, reason). A team lead neither hires nor requests a hire: it raises the shortage in its signed report and the chief decides. Do not call spawn_bot directly.";
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
   return `spawn_bot creates a lasting regular bot (own chat, computer, memory) that appears in the user's bot list. If the user asked to create a bot, call spawn_bot once and stop.${demo}`;
 }

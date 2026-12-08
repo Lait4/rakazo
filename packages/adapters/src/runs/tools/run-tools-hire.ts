@@ -27,60 +27,21 @@ function hiringEnforced(): boolean {
 }
 
 /**
- * A team lead asks for a worker. The request is inert until the chief approves it;
- * the lead cannot appoint anyone, and cannot ask on behalf of another team.
+ * Closed door, kept so an old prompt or an old bot gets the rule instead of a missing tool.
+ *
+ * The owner's rule: a team lead does not hire and does not ask for a hire. The chief alone
+ * decides that a worker is needed — it hears the lead's signed report and appoints with
+ * approve_hire. Nothing is filed here.
  */
-async function requestHire(ctx: RunContext, call: ToolCall) {
-  const { deps, run, bot, thread } = ctx;
-  const { args } = call;
+async function requestHire(_ctx: RunContext, call: ToolCall) {
   if (!hiringEnforced())
     return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
-  const teamId = String(args.team_id ?? args.teamId ?? "");
-  const roleName = String(args.role_name ?? args.roleName ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "-");
-  if (!teamId || !roleName) return call.finish({ error: "team_id and role_name are required." });
-  // The lease and the role ceiling must speak the same language: a role the ceiling does not
-  // know would leave the new worker unmapped and refused for every tool in enforce mode.
-  const policy = getRolePolicy();
-  if (policy.mode !== "off" && !policy.roles[roleName])
-    return call.finish({
-      error: `role_name must be one of the roles in the ceiling: ${Object.keys(policy.roles)
-        .filter((name) => name !== "chief")
-        .join(", ")}.`,
-    });
-
-  const live = await deps.prisma.bot.findUnique({
-    where: { id: bot.id },
-    select: { isTeamLead: true, teamId: true },
+  return call.finish({
+    error:
+      "A team lead does not hire or request a hire. Only the chief appoints a worker, with " +
+      "approve_hire (team_id, role_name, tools, reason). Raise the shortage in your signed " +
+      "report_to_chief with its evidence, and the chief decides. Nothing was filed.",
   });
-  if (!live) return call.finish({ error: "This bot no longer exists." });
-  if (!live.isTeamLead) return call.finish({ error: "Only a team lead can request a worker." });
-  if (!live.teamId || live.teamId !== teamId)
-    return call.finish({ error: "You can only request a worker for your own team." });
-
-  const tools = Array.isArray(args.tools) ? args.tools.map((tool) => String(tool)) : [];
-  const created = await deps.prisma.hireRequest.create({
-    data: {
-      spaceId: run.spaceId,
-      teamId,
-      requestedByBotId: bot.id,
-      roleName,
-      reason: args.reason ? String(args.reason) : null,
-      tools,
-    },
-  });
-  await recordAuditEvent({
-    action: "hire.requested",
-    actor: { type: "bot", id: bot.id, label: bot.name },
-    spaceId: run.spaceId,
-    target: { type: "team", id: teamId, label: roleName },
-    runId: run.id,
-    threadId: thread.id,
-    metadata: { hireRequestId: created.id, teamId, roleName },
-  });
-  return call.finish({ ok: true, requestId: created.id, status: "pending" });
 }
 
 /**
@@ -95,13 +56,52 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   if (!bot.isChief) return call.finish({ error: "Only the chief can appoint a worker." });
 
   const requestId = String(args.request_id ?? args.requestId ?? "");
-  const request = await deps.prisma.hireRequest.findFirst({
-    where: { id: requestId, spaceId: run.spaceId, status: "pending" },
-  });
-  if (!request)
-    return call.finish({ error: "No pending hire request with that id in this space." });
+  let request = requestId
+    ? await deps.prisma.hireRequest.findFirst({
+        where: { id: requestId, spaceId: run.spaceId, status: "pending" },
+      })
+    : null;
+
+  // The owner's rule: the chief does not wait for a request. It decides on its own that a
+  // worker is needed and appoints it in one call, with the reason on the row for the audit.
+  if (!request) {
+    const teamId = String(args.team_id ?? args.teamId ?? "");
+    const roleName = String(args.role_name ?? args.roleName ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "-");
+    if (requestId && !teamId)
+      return call.finish({ error: "No pending hire request with that id in this space." });
+    if (!teamId || !roleName)
+      return call.finish({
+        error:
+          "Appoint directly with team_id and role_name, or pass request_id of a pending request.",
+      });
+    if (/chief|رئيس/i.test(roleName))
+      return call.finish({ error: "The chief cannot appoint itself or another chief." });
+    const team = await deps.prisma.team.findFirst({
+      where: { id: teamId, spaceId: run.spaceId },
+      select: { id: true },
+    });
+    if (!team) return call.finish({ error: "No team with that id in this space." });
+    const tools = Array.isArray(args.tools) ? args.tools.map((tool) => String(tool)) : [];
+    request = await deps.prisma.hireRequest.create({
+      data: {
+        spaceId: run.spaceId,
+        teamId,
+        requestedByBotId: bot.id,
+        roleName,
+        reason: args.reason ? String(args.reason) : null,
+        tools,
+        status: "approved",
+        approvedByBotId: bot.id,
+        resolvedAt: new Date(),
+      },
+    });
+  }
+
   // The chief may appoint others, never itself and never another chief.
-  if (request.requestedByBotId === bot.id || /chief|رئيس/i.test(request.roleName))
+  if (request.requestedByBotId !== bot.id && /chief|رئيس/i.test(request.roleName))
     return call.finish({ error: "The chief cannot appoint itself or another chief." });
 
   const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
@@ -155,6 +155,8 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
     where: { id: request.id },
     data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
   });
+  // A direct appointment skipped the pending state, so the audit names it as one act.
+
   // The chief grants a time-boxed lease. The worker never grants or renews its own.
   await deps.prisma.roleLease.create({
     data: {

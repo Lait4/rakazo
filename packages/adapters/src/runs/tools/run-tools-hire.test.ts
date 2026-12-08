@@ -52,59 +52,62 @@ beforeEach(() => {
 });
 
 describe("request_hire", () => {
-  it("records a pending request for the lead's own team", async () => {
+  it("tells a lead it does not hire, and files nothing", async () => {
     const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
-    await expect(
-      call({
-        team_id: "team-1",
-        role_name: "Researcher",
-        reason: "Need sources",
-        tools: ["web_search"],
-      }),
-    ).resolves.toEqual({ ok: true, requestId: "hire-1", status: "pending" });
-    expect(create).toHaveBeenCalledOnce();
-    expect(recordAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: "hire.requested",
-        metadata: expect.objectContaining({ roleName: "researcher" }),
-      }),
-    );
+    const result = (await call({
+      team_id: "team-1",
+      role_name: "Researcher",
+      reason: "Need sources",
+      tools: ["web_search"],
+    })) as { error: string };
+    expect(result.error).toContain("does not hire or request a hire");
+    expect(result.error).toContain("approve_hire");
+    expect(result.error).toContain("report_to_chief");
+    expect(result.error).toContain("Nothing was filed");
+    expect(create).not.toHaveBeenCalled();
+    expect(recordAuditEvent).not.toHaveBeenCalled();
   });
 
-  it("refuses a bot that is not a team lead", async () => {
+  it("gives the same rule to a bot that is not a lead", async () => {
     const { call, create } = fakeCtx({ isTeamLead: false, teamId: "team-1" });
+    const result = (await call({ team_id: "team-1", role_name: "Researcher" })) as {
+      error: string;
+    };
+    expect(result.error).toContain("Only the chief appoints a worker");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("still names the switch when hiring is off", async () => {
+    vi.stubEnv("RAKAZO_HIRING_MODE", "off");
+    const { call } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
     await expect(call({ team_id: "team-1", role_name: "Researcher" })).resolves.toEqual({
-      error: "Only a team lead can request a worker.",
+      error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce.",
     });
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it("refuses a request for another team", async () => {
-    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
-    await expect(call({ team_id: "team-2", role_name: "Researcher" })).resolves.toEqual({
-      error: "You can only request a worker for your own team.",
-    });
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it("refuses a request with no role name", async () => {
-    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
-    await expect(call({ team_id: "team-1" })).resolves.toEqual({
-      error: "team_id and role_name are required.",
-    });
-    expect(create).not.toHaveBeenCalled();
   });
 });
 
-function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
+function fakeChiefCtx(
+  chief: boolean,
+  request: Record<string, unknown> | null,
+  team: Record<string, unknown> | null = { id: "team-1" },
+) {
   const updateBot = vi.fn(async () => undefined);
   const updateRequest = vi.fn(async () => undefined);
   const createLease = vi.fn(async () => undefined);
+  const createRequest = vi.fn(async (input: { data: Record<string, unknown> }) => ({
+    id: "hire-direct-1",
+    ...input.data,
+  }));
   const ctx = {
     deps: {
       prisma: {
         bot: { update: updateBot, count: async () => 0 },
-        hireRequest: { findFirst: async () => request, update: updateRequest },
+        team: { findFirst: async () => team },
+        hireRequest: {
+          findFirst: async () => request,
+          update: updateRequest,
+          create: createRequest,
+        },
         roleLease: { create: createLease },
       },
     },
@@ -124,7 +127,7 @@ function fakeChiefCtx(chief: boolean, request: Record<string, unknown> | null) {
         persistEffectResult: async () => true,
       } as never,
     );
-  return { call, updateBot, updateRequest, createLease };
+  return { call, updateBot, updateRequest, createLease, createRequest };
 }
 
 const pending = {
@@ -189,12 +192,60 @@ describe("approve_hire", () => {
     );
   });
 
-  it("refuses a request made by the chief itself", async () => {
-    const { call } = fakeChiefCtx(true, { ...pending, requestedByBotId: "chief-1" });
-    await expect(call({ request_id: "hire-1" })).resolves.toEqual({
+  it("appoints directly with team_id and role_name, with no request filed before", async () => {
+    vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-2", name: "Analyst" } as never);
+    const { call, createRequest, updateBot, createLease } = fakeChiefCtx(true, null);
+    await expect(
+      call({
+        team_id: "team-1",
+        role_name: "Data Analyst",
+        reason: "The lead reported a gap in sourcing",
+        tools: ["web_search"],
+      }),
+    ).resolves.toEqual({ botId: "worker-2", name: "Analyst" });
+    expect(createRequest).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        teamId: "team-1",
+        roleName: "data-analyst",
+        requestedByBotId: "chief-1",
+        status: "approved",
+        approvedByBotId: "chief-1",
+        reason: "The lead reported a gap in sourcing",
+      }),
+    });
+    expect(updateBot).toHaveBeenCalledWith({
+      where: { id: "worker-2" },
+      data: expect.objectContaining({ teamId: "team-1", appointedByBotId: "chief-1" }),
+    });
+    expect(createLease).toHaveBeenCalledOnce();
+    expect(recordAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "hire.approved" }),
+    );
+  });
+
+  it("refuses a direct appointment into a team that is not in this space", async () => {
+    const { call, createRequest } = fakeChiefCtx(true, null, null);
+    await expect(call({ team_id: "team-9", role_name: "Analyst" })).resolves.toEqual({
+      error: "No team with that id in this space.",
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+    expect(spawnBot).not.toHaveBeenCalled();
+  });
+
+  it("asks for team and role when no request id is given", async () => {
+    const { call, createRequest } = fakeChiefCtx(true, null);
+    await expect(call({})).resolves.toEqual({
+      error: "Appoint directly with team_id and role_name, or pass request_id of a pending request.",
+    });
+    expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses to appoint another chief directly", async () => {
+    const { call, createRequest } = fakeChiefCtx(true, null);
+    await expect(call({ team_id: "team-1", role_name: "Chief" })).resolves.toEqual({
       error: "The chief cannot appoint itself or another chief.",
     });
-    expect(spawnBot).not.toHaveBeenCalled();
+    expect(createRequest).not.toHaveBeenCalled();
   });
 
   it("refuses a request to appoint another chief", async () => {
