@@ -139,6 +139,10 @@ export const BUILTIN_TOOL_NAMES = [
   "agenda_update",
   "set_computer_access",
   "list_bot_capabilities",
+  // 0040: the steward of hardware and keys measures and records; it grants nothing.
+  "list_model_keys",
+  "model_health_report",
+  "privileges_matrix",
   "create_space",
   "spawn_bot",
   "update_bot",

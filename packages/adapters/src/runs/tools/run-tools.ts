@@ -37,6 +37,7 @@ import { agendaTools } from "./run-tools-agenda.js";
 import { authorityTools } from "./run-tools-authority.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { chiefComputerTools } from "./run-tools-computers.js";
+import { inventoryTools } from "./run-tools-inventory.js";
 import { emailTools } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
@@ -95,6 +96,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(learningTools),
   ...Object.entries(agendaTools),
   ...Object.entries(chiefComputerTools),
+  ...Object.entries(inventoryTools),
   ["user_computer_list", userComputerList],
   [USER_COMPUTER_SHELL_TOOL, userComputerShell],
   [USER_COMPUTER_OBSERVE_TOOL, userComputerObserve],

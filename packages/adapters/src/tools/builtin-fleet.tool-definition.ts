@@ -801,6 +801,32 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "list_model_keys",
+    description:
+      "Read-only inventory of the owner's saved model keys for this Space: provider, label, when it was added, the Space default model, which bots use it, and the health of its models. It never reads, returns or prints secret material, and it cannot add, rename or delete a key — only the owner does that from settings.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "model_health_report",
+    description:
+      "Read-only health of every provider/model pair seen in this Space's last 7 days of runs, worst first, with the reason and the time a verdict expires. It measures real runs; it does not test a key and it does not change which model a bot uses.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "privileges_matrix",
+    description:
+      "Read-only sheet of who holds what: each bot's role, team, computer type, model, and how many built-in tools are enabled or disabled, plus which bots may grant computer access. Use it to propose permissions; it grants nothing itself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot_id: {
+          type: "string",
+          description: "Add one bot's full enabled and disabled tool lists; omit for the summary sheet.",
+        },
+      },
+    },
+  },
+  {
     name: "spawn_bot",
     description:
       "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",

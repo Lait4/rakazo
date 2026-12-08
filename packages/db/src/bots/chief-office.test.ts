@@ -122,8 +122,8 @@ describe("ensureChiefOffice", () => {
     expect(teamUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 1);
     expect(teamUpdates.filter((data) => data?.isTeamLead)).toHaveLength(1);
 
-    // The team is one visible group: the lead and its seven workers sit in a single section
-    // named after the team, so the roster shows the group instead of eight loose bots.
+    // The team is one visible group: the lead and its eight workers sit in a single section
+    // named after the team, so the roster shows the group instead of nine loose bots.
     const sectionUpdates = created
       .map((entry) => entry.data as { where?: { id?: string }; data?: { sectionId?: string } })
       .filter((entry) => entry.data?.sectionId);
@@ -171,7 +171,7 @@ describe("ensureChiefOffice", () => {
     expect(orgTeamLeadInstructions("team-1")).toContain("أنت المرسل الوحيد للرئيس العام");
     expect(orgTeamLeadInstructions("team-1")).toContain("ولا تقدر تعدّلها أو تحذفها");
     expect(CHIEF_OFFICE_CHARTER).toContain("المالك يطلق");
-    expect(ORG_TEAM_MEMBERS).toHaveLength(7);
-    expect(new Set(ORG_TEAM_MEMBERS.map((member) => member.name)).size).toBe(7);
+    expect(ORG_TEAM_MEMBERS).toHaveLength(8);
+    expect(new Set(ORG_TEAM_MEMBERS.map((member) => member.name)).size).toBe(8);
   });
 });
