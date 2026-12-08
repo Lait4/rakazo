@@ -34,7 +34,7 @@ function serializableHealth(entry: ModelHealth) {
 /** The keys the owner saved for this Space, by provider and label. Never the secret itself. */
 async function listModelKeys(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
-  const [credentials, bots, preferences, health] = await Promise.all([
+  const [credentials, bots, preferences, userPreferences, userRoles, health] = await Promise.all([
     deps.prisma.userModelCredential.findMany({
       where: { userId: run.userId },
       select: {
@@ -54,6 +54,16 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
       where: { spaceId: run.spaceId, userId: run.userId },
       select: { credentialId: true, modelId: true },
     }),
+    // The default a bot with no provider of its own actually runs on. The owner's own
+    // preference and the "main" role are where that lives, not the per-space preference.
+    deps.prisma.userModelPreference.findMany({
+      where: { userId: run.userId },
+      select: { credentialId: true, modelId: true },
+    }),
+    deps.prisma.userModelRoleChoice.findMany({
+      where: { userId: run.userId },
+      select: { role: true, credentialId: true },
+    }),
     loadModelHealth(deps.prisma, { spaceId: run.spaceId }),
   ]);
 
@@ -64,7 +74,13 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
     healthByProvider.set(entry.provider, list);
   }
 
-  const defaultCredentialIds = new Set(preferences.map((pref) => pref.credentialId));
+  const defaultCredentialIds = new Set<string>([
+    ...preferences.map((pref) => pref.credentialId),
+    ...userPreferences.map((pref) => pref.credentialId),
+    ...userRoles
+      .filter((choice) => choice.role === "main" && choice.credentialId)
+      .map((choice) => choice.credentialId as string),
+  ]);
 
   const rows = credentials.map((credential) => {
     // A bot with no provider of its own runs on the Space default, which is this credential
@@ -75,7 +91,9 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
       ? bots.filter((bot) => bot.modelProvider === null)
       : [];
     const usingBots = [...new Set([...pinned, ...viaDefault].map((bot) => bot.name))];
-    const spaceDefault = preferences.find((pref) => pref.credentialId === credential.id);
+    const spaceDefault =
+      preferences.find((pref) => pref.credentialId === credential.id) ??
+      userPreferences.find((pref) => pref.credentialId === credential.id);
     const models = (healthByProvider.get(credential.provider) ?? [])
       .slice()
       .sort((a, b) => WORST_FIRST[a.state] - WORST_FIRST[b.state] || a.modelId.localeCompare(b.modelId))
@@ -111,7 +129,7 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
     providerCount: new Set(rows.map((row) => row.provider)).size,
     botCount: bots.length,
     notes,
-    secretMaterial: "none: only provider, label and dates are read.",
+    sensitiveData: "none — only provider, label and dates are read.",
   });
 }
 
