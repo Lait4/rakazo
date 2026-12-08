@@ -96,6 +96,33 @@ describe("list_model_keys", () => {
     expect(result.notes.join(" ")).toContain("نقطة فشل واحدة");
   });
 
+  it("counts a bot that runs on the Space default as using the key", async () => {
+    const { call } = fakeCtx({
+      credentials: [credential()],
+      bots: [bot({ modelProvider: null }), bot({ id: "bot-2", name: "الرئيس", modelProvider: null })],
+      preferences: [{ credentialId: "cred-1", modelId: "deepseek-v3" }],
+    });
+    const result = (await call("list_model_keys")) as {
+      keys: Array<{ botsUsing: number; botsUsingSpaceDefault: number }>;
+      notes: string[];
+    };
+    expect(result.keys[0]).toEqual(
+      expect.objectContaining({ botsUsing: 2, botsUsingSpaceDefault: 2 }),
+    );
+    expect(result.notes.join(" ")).toContain("لا تثبيت صريح");
+    expect(result.notes.join(" ")).not.toContain("لا بوت يستخدم");
+  });
+
+  it("does not count a bot on the Space default for a credential that is not the default", async () => {
+    const { call } = fakeCtx({
+      credentials: [credential()],
+      bots: [bot({ modelProvider: null })],
+      preferences: [],
+    });
+    const result = (await call("list_model_keys")) as { keys: Array<{ botsUsing: number }> };
+    expect(result.keys[0]!.botsUsing).toBe(0);
+  });
+
   it("says a key no bot uses is unused", async () => {
     const { call } = fakeCtx({
       credentials: [credential()],

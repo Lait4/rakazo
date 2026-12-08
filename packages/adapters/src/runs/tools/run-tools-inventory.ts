@@ -64,10 +64,17 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
     healthByProvider.set(entry.provider, list);
   }
 
+  const defaultCredentialIds = new Set(preferences.map((pref) => pref.credentialId));
+
   const rows = credentials.map((credential) => {
-    const usingBots = bots
-      .filter((bot) => bot.modelProvider === credential.provider)
-      .map((bot) => bot.name);
+    // A bot with no provider of its own runs on the Space default, which is this credential
+    // when the owner chose it. Counting only explicit pins reported "no bot uses this key"
+    // while all ten bots were running on it.
+    const pinned = bots.filter((bot) => bot.modelProvider === credential.provider);
+    const viaDefault = defaultCredentialIds.has(credential.id)
+      ? bots.filter((bot) => bot.modelProvider === null)
+      : [];
+    const usingBots = [...new Set([...pinned, ...viaDefault].map((bot) => bot.name))];
     const spaceDefault = preferences.find((pref) => pref.credentialId === credential.id);
     const models = (healthByProvider.get(credential.provider) ?? [])
       .slice()
@@ -80,6 +87,7 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
       supportsImages: credential.supportsImages,
       spaceDefaultModel: spaceDefault?.modelId ?? null,
       botsUsing: usingBots.length,
+      botsUsingSpaceDefault: viaDefault.length,
       botNames: usingBots,
       models,
     };
@@ -89,6 +97,10 @@ async function listModelKeys(ctx: RunContext, call: ToolCall) {
   const notes: string[] = [];
   for (const row of rows) {
     if (row.botsUsing === 0) notes.push(`${row.provider}/${row.label}: لا بوت يستخدم هذا المفتاح.`);
+    else if (row.botsUsingSpaceDefault === row.botsUsing)
+      notes.push(
+        `${row.provider}/${row.label}: كل مستخدميه (${row.botsUsing}) على الموديل الافتراضي للفضاء، لا تثبيت صريح.`,
+      );
     if (bots.length > 0 && row.botsUsing === bots.length)
       notes.push(`${row.provider}/${row.label}: كل البوتات تعتمد عليه — نقطة فشل واحدة.`);
   }
