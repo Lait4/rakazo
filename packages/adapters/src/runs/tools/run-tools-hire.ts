@@ -34,14 +34,15 @@ function hiringEnforced(): boolean {
  * approve_hire. Nothing is filed here.
  */
 async function requestHire(_ctx: RunContext, call: ToolCall) {
+  // The rule comes first, whatever the switch says: a live run answered "hiring is off" and
+  // never reached the rule, so the caller had to guess why it was refused.
+  const rule =
+    "A team lead does not hire or request a hire. Only the chief appoints a worker, with " +
+    "approve_hire (team_id, role_name, tools, reason). Raise the shortage in your signed " +
+    "report_to_chief with its evidence, and the chief decides. Nothing was filed.";
   if (!hiringEnforced())
-    return call.finish({ error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce." });
-  return call.finish({
-    error:
-      "A team lead does not hire or request a hire. Only the chief appoints a worker, with " +
-      "approve_hire (team_id, role_name, tools, reason). Raise the shortage in your signed " +
-      "report_to_chief with its evidence, and the chief decides. Nothing was filed.",
-  });
+    return call.finish({ error: `${rule} (Hiring is off on this deployment: set RAKAZO_HIRING_MODE=enforce.)` });
+  return call.finish({ error: rule });
 }
 
 /**

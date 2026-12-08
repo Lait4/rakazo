@@ -77,12 +77,15 @@ describe("request_hire", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("still names the switch when hiring is off", async () => {
+  it("keeps the rule first and adds the switch when hiring is off", async () => {
     vi.stubEnv("RAKAZO_HIRING_MODE", "off");
-    const { call } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
-    await expect(call({ team_id: "team-1", role_name: "Researcher" })).resolves.toEqual({
-      error: "Hiring is off. Set RAKAZO_HIRING_MODE=enforce.",
-    });
+    const { call, create } = fakeCtx({ isTeamLead: true, teamId: "team-1" });
+    const result = (await call({ team_id: "team-1", role_name: "Researcher" })) as {
+      error: string;
+    };
+    expect(result.error).toContain("does not hire or request a hire");
+    expect(result.error).toContain("RAKAZO_HIRING_MODE=enforce");
+    expect(create).not.toHaveBeenCalled();
   });
 });
 
