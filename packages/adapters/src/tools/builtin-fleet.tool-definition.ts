@@ -781,6 +781,22 @@ export const fleetTools: ConnectorTool[] = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "preference_decision",
+    description:
+      "The gate before deciding for the owner from what they already chose. It allows only a low-risk, reversible, in-domain decision with fresh evidence, and returns the sentence to show with its confidence. Anything else returns the blockers, and the decision stays with the owner.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        domain: { type: "string", minLength: 1, maxLength: 64 },
+        key: { type: "string", minLength: 1, maxLength: 64 },
+        risk: { type: "string", enum: ["low", "medium", "high"] },
+        reversible: { type: "boolean" },
+        in_scope: { type: "boolean" },
+      },
+      required: ["domain", "key", "risk", "reversible", "in_scope"],
+    },
+  },
+  {
     name: "set_computer_access",
     description:
       "The chief alone decides whether a bot uses the shared Team Computer or its own dedicated computer. No request is needed: grant or revoke whenever you see benefit. Existing files stay on the old computer; the new one starts with a fresh home.",

@@ -4012,3 +4012,28 @@ model OwnerOutreach {
   @@index([status, createdAt])
   @@map("owner_outreach")
 }
+
+/// What the chief learned about the owner's own choices, in structured form: a domain, a key,
+/// the value the owner picked, and how many answers support it. A changed answer replaces the
+/// value and keeps the old one beside it, so a change of mind is visible rather than erased.
+model OwnerPreference {
+  id            String   @id @default(cuid())
+  spaceId       String
+  userId        String
+  domain        String
+  key           String
+  value         String
+  previousValue String?
+  /// 1–5. A first answer starts at 2; each repeated answer adds one, up to 5.
+  confidence    Int      @default(2)
+  evidenceCount Int      @default(1)
+  source        String   @default("answer")
+  status        String   @default("active")
+  lastEvidenceAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([spaceId, userId, domain, key])
+  @@index([spaceId, userId, domain])
+  @@map("owner_preferences")
+}

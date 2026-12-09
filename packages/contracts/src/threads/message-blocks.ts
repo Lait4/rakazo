@@ -151,6 +151,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ask"),
     text: z.string(),
+    /** The preference this question is about, so an answer becomes structured evidence. */
+    preference: z
+      .object({ domain: z.string().min(1).max(64), key: z.string().min(1).max(64) })
+      .optional(),
     approvalEffectId: Id.optional(),
     outgoingDraft: OutgoingDraft.optional(),
     instructionUpdate: z

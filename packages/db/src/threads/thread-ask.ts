@@ -42,6 +42,7 @@ import {
   markOwnerExpired,
   recordOwnerQuestion,
 } from "../outreach/owner-outreach.js";
+import { learnOwnerPreference } from "../outreach/owner-preference.js";
 import {
   JsonColumnMismatchError,
   JsonObject,
@@ -621,6 +622,18 @@ async function commitAnswerRunInput(
   // expiry is recorded as silence, which proves nothing.
   if (expired) await markOwnerExpired(tx, { runId: input.runId });
   else await markOwnerAnswered(tx, { runId: input.runId });
+  // An answer to a tagged preference becomes structure the next turn can act on. Silence never
+  // does: an expired card taught nothing, and a secret answer is not a preference.
+  const preference = pendingAsk.preference;
+  if (preference && !expired && !secretAsk && !dismissed) {
+    await learnOwnerPreference(tx, {
+      spaceId: input.spaceId,
+      userId: run.userId,
+      domain: preference.domain,
+      key: preference.key,
+      value: selectedChoice?.label ?? input.answer,
+    });
+  }
   const updated = await appendEventInTransaction(tx, {
     spaceId: input.spaceId,
     threadId: input.threadId,

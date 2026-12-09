@@ -303,7 +303,7 @@ function fleetClause(
     names.has("set_team_charter") ||
     names.has("verify_claim") ||
     names.has("record_owner_observation")
-      ? "Governance tools: grant_action asks the owner for a reserved action; set_team_charter and read_team_charter hold a team's purpose; record_owner_observation, propose_playbook, start_improvement_experiment, verify_claim, conclude_experiment and list_learning_state run the learning loop. A rule is evidence-backed; never claim done without evidence, and state unknowns as unknowns."
+      ? "Governance tools: grant_action asks the owner for a reserved action; set_team_charter and read_team_charter hold a team's purpose; record_owner_observation, propose_playbook, start_improvement_experiment, verify_claim, conclude_experiment and list_learning_state run the learning loop; preference_decision is the gate before deciding for the owner from what they already chose, and it allows only a low-risk, reversible, in-domain decision with fresh evidence. A rule is evidence-backed; never claim done without evidence, and state unknowns as unknowns."
       : undefined,
     "Before you call anything delivered: if you cannot name a link, file path, test result, or commit that shows the acceptance criterion met, then say it is not done and list what is still unknown. Reassurance is not evidence.",
     delegates
@@ -357,7 +357,7 @@ function toolUsageLine(parts: {
     webLookupClause(disabled),
     ...secretGuidance(disabled),
     builtinOffered(disabled, "ask_user")
-      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more. A question to the owner carries all seven fields of a decision, labeled inside detail: ماذا حدث، ما جرّبت، لماذا أسألك (with the kind of gap: irreversible, owner_fact, conflict, owner_category, explicit, stuck)، توصيتي، المهلة والافتراضي، الرجوع. A question without them is refused before it reaches the owner, and the refusal lists what is missing."
+      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more. A question to the owner carries all seven fields of a decision, labeled inside detail: ماذا حدث، ما جرّبت، لماذا أسألك (with the kind of gap: irreversible, owner_fact, conflict, owner_category, explicit, stuck)، توصيتي، المهلة والافتراضي، الرجوع. A question without them is refused before it reaches the owner, and the refusal lists what is missing. When the owner's answer is a repeatable choice (a domain, a style, a name, a default), add preference {domain, key} so the answer is kept as structure; asking that same preference again is refused once the record holds it with evidence, and you act on the record with its confidence named instead."
       : undefined,
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."

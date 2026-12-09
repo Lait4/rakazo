@@ -95,6 +95,7 @@ export * from "./threads/messages.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
 export * from "./outreach/owner-outreach.js";
+export * from "./outreach/owner-preference.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";
 export * from "./threads/thread-reads.js";
 export type { ClaimedSteeringMessage, ClaimSteeringInput } from "./threads/thread-steering.js";

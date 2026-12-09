@@ -1677,6 +1677,76 @@ describe("answerRunInput", () => {
     expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 9 }));
   });
 
+  it("keeps a tagged answer as a structured preference, with the chosen label", async () => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      message: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "message-1",
+          blocks: [
+            {
+              kind: "ask",
+              text: "أي نطاق تفضّل؟",
+              status: "pending",
+              preference: { domain: "brand", key: "domain" },
+              actions: [
+                { id: "choice-1", label: "rakazo.com" },
+                { id: "choice-2", label: "rakazo.sa" },
+              ],
+            },
+          ],
+        }),
+        update: vi.fn().mockResolvedValue({ id: "message-1" }),
+      },
+      run: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValue({ botId: "bot-1", userId: "user-1", taskId: "task-1" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ status: "queued" }),
+      },
+      task: { update: vi.fn().mockResolvedValue({ id: "task-1" }) },
+      ownerOutreach: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      ownerPreference: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "preference-1" }),
+      },
+      thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
+          ...event(data.seq),
+          type: data.type,
+        })),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    await expect(
+      answerRunInput(prisma, {
+        spaceId: "workspace-1",
+        threadId: "thread-1",
+        runId: "run-1",
+        messageId: "message-1",
+        answeredByUserId: "user-1",
+        answer: "choice-2",
+      }),
+    ).resolves.toBe(true);
+    expect(tx.ownerPreference.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        spaceId: "workspace-1",
+        userId: "user-1",
+        domain: "brand",
+        key: "domain",
+        value: "rakazo.sa",
+        confidence: 2,
+        evidenceCount: 1,
+        source: "answer",
+      }),
+    });
+  });
+
   it("answers a card whose message also holds a block this release's schema rejects", async () => {
     const legacyBlock = { kind: "block_from_an_earlier_release", detail: "kept as stored" };
     const tx = {

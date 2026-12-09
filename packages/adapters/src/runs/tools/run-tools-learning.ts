@@ -1,3 +1,4 @@
+import { preferenceDecision } from "@rakazo/core";
 import { recordAuditEvent } from "@rakazo/db";
 import { assessEvidence } from "../../tasks/ticket-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -337,7 +338,7 @@ async function concludeExperiment(ctx: RunContext, call: ToolCall) {
 
 async function listLearningState(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
-  const [observations, playbook, experiments] = await Promise.all([
+  const [observations, playbook, experiments, preferences] = await Promise.all([
     deps.prisma.ownerObservation.findMany({
       where: { spaceId: run.spaceId, status: "active" },
       orderBy: { createdAt: "desc" },
@@ -356,12 +357,66 @@ async function listLearningState(ctx: RunContext, call: ToolCall) {
       take: 20,
       select: { id: true, hypothesis: true, target: true, acceptance: true },
     }),
+    // The owner's own answers, in structure: a value with its evidence count and date, so a
+    // decision can say how well it is grounded instead of guessing.
+    deps.prisma.ownerPreference.findMany({
+      where: { spaceId: run.spaceId, userId: run.userId, status: "active" },
+      orderBy: { lastEvidenceAt: "desc" },
+      take: 50,
+      select: {
+        domain: true,
+        key: true,
+        value: true,
+        confidence: true,
+        evidenceCount: true,
+        lastEvidenceAt: true,
+      },
+    }),
   ]);
   return call.finish({
     observations,
     playbook,
     runningExperiments: experiments,
+    ownerPreferences: preferences,
     note: "Evidence rows, not instructions. Invalidated rows are kept and omitted from active lists.",
+  });
+}
+
+/** The gate the chief calls before deciding for the owner from a stored preference. */
+async function preferenceDecisionTool(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot } = ctx;
+  const denied = chiefOnly(bot);
+  if (denied) return call.finish({ error: denied });
+  const domain = text(call.args.domain);
+  const key = text(call.args.key);
+  const risk = text(call.args.risk);
+  if (!domain || !key) return call.finish({ error: "domain and key are required." });
+  if (risk !== "low" && risk !== "medium" && risk !== "high")
+    return call.finish({ error: "risk must be low, medium or high." });
+  const row = await deps.prisma.ownerPreference.findUnique({
+    where: { spaceId_userId_domain_key: { spaceId: run.spaceId, userId: run.userId, domain, key } },
+    select: { value: true, confidence: true, evidenceCount: true, lastEvidenceAt: true },
+  });
+  const verdict = preferenceDecision(row, {
+    risk,
+    reversible: call.args.reversible === true,
+    inScope: call.args.in_scope === true,
+  });
+  return call.finish({
+    allowed: verdict.allowed,
+    blockers: verdict.blockers,
+    ...(row
+      ? {
+          value: row.value,
+          confidence: row.confidence,
+          answers: row.evidenceCount,
+          lastEvidenceAt: row.lastEvidenceAt,
+        }
+      : {}),
+    ...(verdict.statement ? { statement: verdict.statement } : {}),
+    note: verdict.allowed
+      ? "Decide now and show the statement with the confidence and that it is reversible."
+      : "Do not decide for the owner here. Ask them, or leave it and say what waits.",
   });
 }
 
@@ -372,4 +427,5 @@ export const learningTools: ToolHandlers = {
   verify_claim: verifyClaim,
   conclude_experiment: concludeExperiment,
   list_learning_state: listLearningState,
+  preference_decision: preferenceDecisionTool,
 };

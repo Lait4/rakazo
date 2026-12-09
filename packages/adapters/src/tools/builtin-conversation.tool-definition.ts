@@ -166,6 +166,16 @@ export const conversationTools: ConnectorTool[] = [
           maxItems: 4,
           uniqueItems: true,
         },
+        // The chief tags a repeatable choice so the owner's answer is kept as structure rather
+        // than prose. Rank-and-file bots have no preference record, so it is just ignored there.
+        preference: {
+          type: "object",
+          properties: {
+            domain: { type: "string", minLength: 1, maxLength: 64 },
+            key: { type: "string", minLength: 1, maxLength: 64 },
+          },
+          required: ["domain", "key"],
+        },
       },
       required: ["question", "options"],
     },

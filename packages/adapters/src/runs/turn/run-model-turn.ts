@@ -6,6 +6,7 @@ import { getLogger } from "@rakazo/logging";
 import { noteToolLookup } from "../../credential-providers/external-login-use.js";
 import {
   checkOwnerAsk,
+  knownPreferenceRefusal,
   ownerAskMode,
   ownerAskRefusal,
   teamMemberAskRefusal,
@@ -75,7 +76,7 @@ export async function runModelTurn(
         }),
       )
       .catch((error: unknown) => getLogger().warn("run.prompt_version_failed", { error }));
-    const runtimeEvents = deps.runtime.run(modelTurnRequest(services, hold, turn), {
+    const runtimeEvents = deps.runtime.run(await modelTurnRequest(services, hold, turn), {
       ...context,
       signal: AbortSignal.any([context.signal, ctx.runtimeAbortController.signal]),
     });
@@ -104,11 +105,11 @@ export async function runModelTurn(
   }
 }
 
-function modelTurnRequest(
+async function modelTurnRequest(
   services: RunExecutorServices,
   hold: RunHold,
   turn: AssembledTurn,
-): AgentRunRequest {
+): Promise<AgentRunRequest> {
   const { contextStrategy, resolveConnectedModel } = services;
   const { deps, run, runId, workerId, fence, secrets: runSecrets } = hold;
   const { takeoverResume } = hold.takeover;
@@ -181,6 +182,23 @@ function modelTurnRequest(
   const redactedScratchpadContext = scratchpadContext
     ? redactSecrets(scratchpadContext, runSecrets)
     : undefined;
+  // The chief's calibrated answers, loaded before the gate that may use them. A missing table or
+  // a read failure must not stop a turn: an empty list only means every question still goes out.
+  const ownerPreferences = await Promise.resolve()
+    .then(() =>
+      deps.prisma.ownerPreference.findMany({
+        where: { spaceId: run.spaceId, userId: run.userId, status: "active" },
+        select: {
+          domain: true,
+          key: true,
+          value: true,
+          confidence: true,
+          evidenceCount: true,
+          lastEvidenceAt: true,
+        },
+      }),
+    )
+    .catch(() => []);
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
   const turnData = currentTurnDataInPrompt
     ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
@@ -288,12 +306,26 @@ function modelTurnRequest(
     ...(ownerAskMode() === "off"
       ? {}
       : {
-          askGate: (ask: { question: string; detail?: string; options: string[] }) => {
+          askGate: (ask: {
+            question: string;
+            detail?: string;
+            options: string[];
+            preference?: { domain: string; key: string };
+          }) => {
             if (bot.teamId && !bot.isChief) return { error: teamMemberAskRefusal(bot.name) };
             const verdict = checkOwnerAsk(ask);
-            if (verdict.missing.length === 0) return undefined;
+            if (verdict.missing.length > 0) {
+              if (ownerAskMode() === "audit") return undefined;
+              return { error: ownerAskRefusal(verdict.missing) };
+            }
             if (ownerAskMode() === "audit") return undefined;
-            return { error: ownerAskRefusal(verdict.missing) };
+            // A tagged repeat of an answered preference is answered from the record, so the
+            // owner is not asked the same thing twice.
+            const known = knownPreferenceRefusal(
+              { ...ask, ...(verdict.trigger ? { trigger: verdict.trigger } : {}) },
+              ownerPreferences,
+            );
+            return known ? { error: known } : undefined;
           },
         }),
     // The live array: secrets learned later in the run redact too.

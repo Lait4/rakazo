@@ -134,6 +134,7 @@ export const BUILTIN_TOOL_NAMES = [
   "verify_claim",
   "conclude_experiment",
   "list_learning_state",
+  "preference_decision",
   "agenda_add",
   "agenda_list",
   "agenda_update",

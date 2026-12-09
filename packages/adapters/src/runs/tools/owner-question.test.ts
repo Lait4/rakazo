@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   OWNER_ASK_TRIGGERS,
   checkOwnerAsk,
+  knownPreferenceRefusal,
   ownerAskMode,
   ownerAskRefusal,
   teamMemberAskRefusal,
@@ -93,6 +94,92 @@ describe("the owner's question, decided in code", () => {
     expect(text).toContain("Only the chief asks the owner");
     expect(text).toContain("request_to_lead");
     expect(text).toContain("Nothing was sent.");
+  });
+
+  it("answers a tagged repeat from the record instead of asking the owner again", () => {
+    const now = Date.parse("2026-12-09T00:00:00Z");
+    const refusal = knownPreferenceRefusal(
+      { preference: { domain: "brand", key: "domain" }, trigger: "owner_fact" },
+      [
+        {
+          domain: "brand",
+          key: "domain",
+          value: "rakazo.sa",
+          confidence: 4,
+          evidenceCount: 3,
+          lastEvidenceAt: new Date(now - 2 * 24 * 60 * 60 * 1000),
+        },
+      ],
+      now,
+    );
+    expect(refusal).toContain('"rakazo.sa"');
+    expect(refusal).toContain("confidence 4/5 from 3 answer(s)");
+    expect(refusal).toContain("low-risk, reversible, and inside that domain");
+    expect(refusal).toContain("Nothing was sent.");
+  });
+
+  it("still asks about a reserved or irreversible choice", () => {
+    const now = Date.parse("2026-12-09T00:00:00Z");
+    const facts = [
+      {
+        domain: "brand",
+        key: "domain",
+        value: "rakazo.sa",
+        confidence: 5,
+        evidenceCount: 9,
+        lastEvidenceAt: new Date(now),
+      },
+    ];
+    expect(
+      knownPreferenceRefusal(
+        { preference: { domain: "brand", key: "domain" }, trigger: "irreversible" },
+        facts,
+        now,
+      ),
+    ).toBeUndefined();
+    expect(
+      knownPreferenceRefusal(
+        { preference: { domain: "brand", key: "domain" }, trigger: "owner_category" },
+        facts,
+        now,
+      ),
+    ).toBeUndefined();
+    expect(
+      knownPreferenceRefusal(
+        { preference: { domain: "brand", key: "domain" }, trigger: "explicit" },
+        facts,
+        now,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("keeps asking when the evidence is thin, old, or absent", () => {
+    const now = Date.parse("2026-12-09T00:00:00Z");
+    const row = {
+      domain: "brand",
+      key: "domain",
+      value: "rakazo.sa",
+      confidence: 2,
+      evidenceCount: 1,
+      lastEvidenceAt: new Date(now),
+    };
+    expect(
+      knownPreferenceRefusal({ preference: { domain: "brand", key: "domain" } }, [row], now),
+    ).toBeUndefined();
+    expect(
+      knownPreferenceRefusal({ preference: { domain: "brand", key: "domain" } }, [
+        {
+          ...row,
+          confidence: 5,
+          lastEvidenceAt: new Date(now - 181 * 24 * 60 * 60 * 1000),
+        },
+      ], now),
+    ).toBeUndefined();
+    expect(
+      knownPreferenceRefusal({ preference: { domain: "brand", key: "logo" } }, [row], now),
+    ).toBeUndefined();
+    expect(knownPreferenceRefusal({ preference: { domain: "brand", key: "domain" } }, [], now)).toBeUndefined();
+    expect(knownPreferenceRefusal({}, [row], now)).toBeUndefined();
   });
 
   it("defaults to enforce and can be turned off for a rollback", () => {

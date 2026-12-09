@@ -82,6 +82,12 @@ function builtinParameters(tool: ConnectorTool) {
         maxItems: 4,
         uniqueItems: true,
       }),
+      preference: Type.Optional(
+        Type.Object({
+          domain: Type.String({ minLength: 1, maxLength: 64 }),
+          key: Type.String({ minLength: 1, maxLength: 64 }),
+        }),
+      ),
     });
   }
   if (tool.name === "shell" || tool.name === "user_computer_shell") {

@@ -16,6 +16,7 @@ function learningCtx(
     playbook?: Row | null;
     experiment?: Row | null;
     verification?: Row | null;
+    preference?: Row | null;
   } = {},
 ) {
   const ownerObservation = {
@@ -44,9 +45,20 @@ function learningCtx(
   const bot = {
     findFirst: vi.fn(async () => ({ id: overrides.bot?.id ?? "chief-1" })),
   };
+  const ownerPreference = {
+    findUnique: vi.fn(async () => overrides.preference ?? null),
+    findMany: vi.fn(async () => []),
+  };
   const ctx = {
     deps: {
-      prisma: { ownerObservation, playbookEntry, improvementExperiment, claimVerification, bot },
+      prisma: {
+        ownerObservation,
+        playbookEntry,
+        improvementExperiment,
+        claimVerification,
+        ownerPreference,
+        bot,
+      },
     },
     run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
     bot: {
@@ -68,8 +80,86 @@ function learningCtx(
         persistEffectResult: async () => true,
       } as never,
     );
-  return { call, ownerObservation, playbookEntry, improvementExperiment, claimVerification };
+  return {
+    call,
+    ownerObservation,
+    playbookEntry,
+    improvementExperiment,
+    claimVerification,
+    ownerPreference,
+  };
 }
+
+describe("preference_decision (owner's calibrated twin)", () => {
+  it("allows a low-risk, reversible, in-domain decision and names the confidence", async () => {
+    const { call, ownerPreference } = learningCtx({
+      preference: {
+        value: "rakazo.sa",
+        confidence: 4,
+        evidenceCount: 3,
+        lastEvidenceAt: new Date(),
+      },
+    });
+    const result = (await call("preference_decision", {
+      domain: "brand",
+      key: "domain",
+      risk: "low",
+      reversible: true,
+      in_scope: true,
+    })) as { allowed: boolean; statement?: string };
+    expect(result.allowed).toBe(true);
+    expect(result.statement).toContain("confidence 4/5");
+    expect(ownerPreference.findUnique).toHaveBeenCalledWith({
+      where: {
+        spaceId_userId_domain_key: {
+          spaceId: "space-1",
+          userId: "user-1",
+          domain: "brand",
+          key: "domain",
+        },
+      },
+      select: {
+        value: true,
+        confidence: true,
+        evidenceCount: true,
+        lastEvidenceAt: true,
+      },
+    });
+  });
+
+  it("refuses a risky or irreversible act even with a confident preference", async () => {
+    const { call } = learningCtx({
+      preference: {
+        value: "rakazo.sa",
+        confidence: 5,
+        evidenceCount: 9,
+        lastEvidenceAt: new Date(),
+      },
+    });
+    const result = (await call("preference_decision", {
+      domain: "brand",
+      key: "domain",
+      risk: "high",
+      reversible: false,
+      in_scope: true,
+    })) as { allowed: boolean; blockers: string[] };
+    expect(result.allowed).toBe(false);
+    expect(result.blockers).toEqual(["risk_not_low", "irreversible"]);
+  });
+
+  it("refuses when the owner was never asked", async () => {
+    const { call } = learningCtx();
+    await expect(
+      call("preference_decision", {
+        domain: "brand",
+        key: "domain",
+        risk: "low",
+        reversible: true,
+        in_scope: true,
+      }),
+    ).resolves.toMatchObject({ allowed: false, blockers: ["no_evidence"] });
+  });
+});
 
 describe("learning loop (0032)", () => {
   beforeEach(() => {

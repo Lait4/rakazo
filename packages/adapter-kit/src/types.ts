@@ -804,6 +804,8 @@ export interface AgentRunRequest {
     question: string;
     detail?: string;
     options: string[];
+    /** The preference the model says this question is about, when it names one. */
+    preference?: { domain: string; key: string };
   }) => { error: string } | undefined;
   /** Why each built-in tool this run was not offered is unavailable, keyed by tool name. */
   unavailableToolReasons?: Readonly<Record<string, string>>;
@@ -1006,6 +1008,8 @@ export type AgentRuntimeEvent =
       text: string;
       detail?: string;
       actions?: Array<{ id: string; label: string }>;
+      /** The preference the question is about, when the model names one. */
+      preference?: { domain: string; key: string };
     }
   | { type: "takeover"; reason: string; executionId?: string }
   | ({

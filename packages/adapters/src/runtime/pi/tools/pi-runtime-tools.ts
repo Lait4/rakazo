@@ -595,10 +595,22 @@ function toAgentTool(
                 // Our change (0041): who may ask the owner, and whether the question is a
                 // decision the owner can take, is decided before the card exists. A refusal is
                 // thrown so the model reads it and can fix the question in the same turn.
+                const rawPreference = args.preference;
+                const preference =
+                  rawPreference && typeof rawPreference === "object"
+                    ? (() => {
+                        const entry = rawPreference as { domain?: unknown; key?: unknown };
+                        const domain =
+                          typeof entry.domain === "string" ? entry.domain.trim() : "";
+                        const key = typeof entry.key === "string" ? entry.key.trim() : "";
+                        return domain && key ? { domain, key } : undefined;
+                      })()
+                    : undefined;
                 const askRefusal = host.request.askGate?.({
                   question: String(args.question ?? ""),
                   ...(typeof args.detail === "string" && args.detail ? { detail: args.detail } : {}),
                   options: options.map((option) => String(option)),
+                  ...(preference ? { preference } : {}),
                 });
                 if (askRefusal) throw new Error(askRefusal.error);
                 host.pausePending = true;
@@ -609,6 +621,7 @@ function toAgentTool(
                   ...(typeof args.detail === "string" && args.detail
                     ? { detail: args.detail }
                     : {}),
+                  ...(preference ? { preference } : {}),
                   actions: options.map((label, index) => ({
                     id: `choice-${index + 1}`,
                     label,

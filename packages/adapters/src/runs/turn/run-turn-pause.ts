@@ -57,6 +57,7 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
         detail: safeDetail,
         // A runtime ask's detail is prose the bot wrote, never tool arguments.
         ...(safeDetail ? { detailFormat: "text" as const } : {}),
+        ...(event.preference ? { preference: event.preference } : {}),
         status: "pending",
         actions: (await isFirstBotOpening(ctx))
           ? [...(safeActions ?? []), IMPORT_ACTION]

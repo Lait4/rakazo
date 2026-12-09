@@ -15,6 +15,8 @@
  *   consumes attention and returns none. It is refused with the list of what is missing.
  */
 
+import { PREFERENCE_ACT_CONFIDENCE, PREFERENCE_FRESH_DAYS } from "@rakazo/core";
+
 /** Why this belongs to the owner: the six triggers, each answerable by the owner alone. */
 export const OWNER_ASK_TRIGGERS = [
   {
@@ -148,6 +150,46 @@ export function ownerAskRefusal(missing: readonly string[]): string {
     `Name the kind of gap in "لماذا أسألك" with one of these:\n${triggers}\n` +
     "Do the research first when the gap is information the run can find; ask only when the gap " +
     "is authority, a preference, a secret or a reserved decision. Nothing was sent."
+  );
+}
+
+/** One calibrated answer the chief already holds, as the ledger stores it. */
+export type OwnerPreferenceFact = {
+  domain: string;
+  key: string;
+  value: string;
+  confidence: number;
+  evidenceCount: number;
+  lastEvidenceAt: Date;
+};
+
+/**
+ * Asking again what the owner already answered is not a question, it is forgetting. When the
+ * card names a preference the ledger holds with enough evidence, the gate answers it from the
+ * record instead of sending a card. The owner keeps every reserved decision: a question that
+ * declares an irreversible, reserved or explicitly-withheld choice still reaches them.
+ */
+export function knownPreferenceRefusal(
+  ask: { preference?: { domain: string; key: string }; trigger?: string },
+  preferences: readonly OwnerPreferenceFact[],
+  now = Date.now(),
+): string | undefined {
+  if (!ask.preference) return undefined;
+  if (ask.trigger === "irreversible" || ask.trigger === "owner_category" || ask.trigger === "explicit")
+    return undefined;
+  const row = preferences.find(
+    (candidate) =>
+      candidate.domain === ask.preference!.domain && candidate.key === ask.preference!.key,
+  );
+  if (!row || row.confidence < PREFERENCE_ACT_CONFIDENCE) return undefined;
+  const ageDays = (now - row.lastEvidenceAt.getTime()) / (24 * 60 * 60 * 1000);
+  if (ageDays > PREFERENCE_FRESH_DAYS) return undefined;
+  return (
+    `You already hold the owner's answer for ${row.domain}/${row.key}: "${row.value}" ` +
+    `(confidence ${row.confidence}/5 from ${row.evidenceCount} answer(s), last ` +
+    `${Math.max(0, Math.round(ageDays))} day(s) ago). Act on it only if the decision is low-risk, ` +
+    "reversible, and inside that domain; say the value, the confidence, and that it is " +
+    "reversible. If any of the four fails, leave it and say what waits. Nothing was sent."
   );
 }
 
