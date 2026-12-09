@@ -38,6 +38,11 @@ import {
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
+  markOwnerAnswered,
+  markOwnerExpired,
+  recordOwnerQuestion,
+} from "../outreach/owner-outreach.js";
+import {
   JsonColumnMismatchError,
   JsonObject,
   readJsonColumn,
@@ -206,6 +211,17 @@ export function pendingAskIn(message: { id: string; blocks: unknown }) {
 
 /** How many of a run's newest bot messages a card lookup scans. */
 export const PENDING_ASK_SCAN = 50;
+
+/** The question text in a set of blocks being written, for the outreach ledger. */
+function askTextIn(blocks: unknown): string | undefined {
+  if (!Array.isArray(blocks)) return undefined;
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    const entry = block as { kind?: unknown; text?: unknown };
+    if (entry.kind === "ask" && typeof entry.text === "string") return entry.text;
+  }
+  return undefined;
+}
 
 /** True when typed text can answer the ask: a question, not an approval or a request for a secret. */
 export function isTextAnswerableAsk(ask: Extract<MessageBlock, { kind: "ask" }>) {
@@ -601,6 +617,10 @@ async function commitAnswerRunInput(
   );
   if (!edited) return null;
   await tx.message.update({ where: { id: message.id }, data: { blocks: edited.stored } });
+  // The ledger keeps the owner's answer as the proof that the question was understood; an
+  // expiry is recorded as silence, which proves nothing.
+  if (expired) await markOwnerExpired(tx, { runId: input.runId });
+  else await markOwnerAnswered(tx, { runId: input.runId });
   const updated = await appendEventInTransaction(tx, {
     spaceId: input.spaceId,
     threadId: input.threadId,
@@ -947,6 +967,15 @@ export async function pauseRunForInput(
       where: { id: input.runId },
       select: { userId: true },
     });
+    if (run?.userId)
+      await recordOwnerQuestion(tx, {
+        spaceId: input.spaceId,
+        userId: run.userId,
+        runId: input.runId,
+        threadId: requestThreadId,
+        askMessageId: message.id,
+        text: askTextIn(input.blocks),
+      });
     const waitingEvent = await appendEventInTransaction(tx, {
       spaceId: input.spaceId,
       threadId: requestThreadId,

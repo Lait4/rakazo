@@ -3981,3 +3981,34 @@ model PermissionRequest {
   @@index([spaceId, status])
   @@map("permission_requests")
 }
+
+/// One attempt to reach the owner: when the question went out, and what proves it was understood.
+/// A level is written only with proof — an in-app answer proves understanding, silence proves
+/// nothing — so a report can never call a broadcast a conversation.
+model OwnerOutreach {
+  id           String    @id @default(cuid())
+  spaceId      String
+  userId       String
+  runId        String?
+  threadId     String?
+  askMessageId String?
+  /// Where the question went: app, or a messaging provider once that path records itself.
+  channel      String    @default("app")
+  identityId   String?
+  /// waiting, answered, expired or failed.
+  status       String    @default("waiting")
+  /// none, explicit, behavioral, implicit or contextual: how the answer proves understanding.
+  evidence     String    @default("none")
+  deliveredAt  DateTime?
+  readAt       DateTime?
+  understoodAt DateTime?
+  deadline     DateTime?
+  detail       String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([spaceId, userId, createdAt])
+  @@index([runId])
+  @@index([status, createdAt])
+  @@map("owner_outreach")
+}
