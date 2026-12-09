@@ -153,7 +153,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`. A chief that asks the owner for a choice it will need again (a domain, a name, a style, a default) passes `preference` with the call, so the owner's answer is kept and the same question is never asked twice.",
     inputSchema: {
       type: "object",
       properties: {
@@ -170,9 +170,22 @@ export const conversationTools: ConnectorTool[] = [
         // than prose. Rank-and-file bots have no preference record, so it is just ignored there.
         preference: {
           type: "object",
+          description:
+            'Chief only: the repeatable choice this card is asking about. Pass it whenever the owner is picking something you will need again, such as a domain, a name, a style or a default. The answer is then kept, and asking that same preference again is refused because the record already holds it.',
           properties: {
-            domain: { type: "string", minLength: 1, maxLength: 64 },
-            key: { type: "string", minLength: 1, maxLength: 64 },
+            domain: {
+              type: "string",
+              minLength: 1,
+              maxLength: 64,
+              description: 'Short lowercase topic of the choice, such as "site", "brand", "report".',
+            },
+            key: {
+              type: "string",
+              minLength: 1,
+              maxLength: 64,
+              description:
+                'The exact choice inside that topic, such as "tld", "domain", "day", "style".',
+            },
           },
           required: ["domain", "key"],
         },
