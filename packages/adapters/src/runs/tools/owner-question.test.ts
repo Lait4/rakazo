@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   OWNER_ASK_TRIGGERS,
   checkOwnerAsk,
+  readPreferenceTag,
   knownPreferenceRefusal,
   ownerAskMode,
   ownerAskRefusal,
@@ -70,6 +71,42 @@ describe("the owner's question, decided in code", () => {
       expect(checkOwnerAsk({ ...full, detail }).trigger).toBe(trigger);
     }
     expect(OWNER_ASK_TRIGGERS).toHaveLength(6);
+  });
+
+  it("reads the trigger ids the refusal itself lists", () => {
+    // The refusal tells the model to name the gap "irreversible, owner_fact, …"; a card that
+    // writes exactly that name must pass, or the gate rejects the instructions it printed.
+    for (const trigger of OWNER_ASK_TRIGGERS) {
+      const detail = full.detail.replace(
+        "لماذا أسألك: السعر تفضيل يملكه المالك وحده، وليس قرارًا تقنيًا.",
+        `لماذا أسألك (نوع الغموض): ${trigger.id}`,
+      );
+      expect(checkOwnerAsk({ ...full, detail })).toEqual({ missing: [], trigger: trigger.id });
+    }
+  });
+
+  it("keeps reading the trigger when the model wraps the reason onto the next line", () => {
+    const detail = full.detail.replace(
+      "لماذا أسألك: السعر تفضيل يملكه المالك وحده، وليس قرارًا تقنيًا.",
+      "لماذا أسألك (نوع الغموض): owner_fact\nالسعر اختيار يملكه المالك، ولا أعلنه بلا إذنه.",
+    );
+    expect(checkOwnerAsk({ ...full, detail })).toEqual({ missing: [], trigger: "owner_fact" });
+  });
+
+  it("reads a preference tag in either shape and refuses a broken one", () => {
+    expect(readPreferenceTag(undefined)).toEqual({ kind: "absent" });
+    expect(readPreferenceTag({ domain: "site", key: "tld" })).toEqual({
+      kind: "ok",
+      preference: { domain: "site", key: "tld" },
+    });
+    // A weaker model sends the tag as text instead of an object.
+    expect(readPreferenceTag('{"domain":"site","key":"tld"}')).toEqual({
+      kind: "ok",
+      preference: { domain: "site", key: "tld" },
+    });
+    expect(readPreferenceTag({ domain: "site" })).toEqual({ kind: "invalid" });
+    expect(readPreferenceTag("site/tld")).toEqual({ kind: "invalid" });
+    expect(readPreferenceTag("")).toEqual({ kind: "absent" });
   });
 
   it("treats a why-owner line with no trigger as missing", () => {

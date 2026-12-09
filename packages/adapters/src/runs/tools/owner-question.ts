@@ -22,32 +22,32 @@ export const OWNER_ASK_TRIGGERS = [
   {
     id: "irreversible",
     label: "فعل غير قابل للرجوع أو عالي القيمة (حذف، دفع، نشر، عقد، إعداد أمني)",
-    test: /غير قابل للرجوع|irreversible|حذف|delete|دفع|pay|نشر|publish|عقد|contract|أمني|security/i,
+    test: /irreversible|غير قابل للرجوع|حذف|delete|دفع|pay|نشر|publish|عقد|contract|أمني|security/i,
   },
   {
     id: "owner_fact",
     label: "معلومة يملكها المالك وحده (تفضيل، شعار، عميل، سقف إنفاق، مكان مفتاح)",
-    test: /تفضيل|prefer|شعار|logo|سقف|budget|حد الإنفاق|مفتاح|key|عميل|client|اسم|name/i,
+    test: /owner_fact|تفضيل|prefer|شعار|logo|سقف|budget|حد الإنفاق|مفتاح|key|عميل|client|اسم|name/i,
   },
   {
     id: "conflict",
     label: "تعارض مصادر أو فشل تحقق (مصدران مختلفان، فشل مرتين، لا دليل كافٍ)",
-    test: /تعارض|conflict|فشل|fail|لا دليل|no evidence|مصدران|two sources|متناقض|contradict/i,
+    test: /conflict|تعارض|فشل|fail|لا دليل|no evidence|مصدران|two sources|متناقض|contradict/i,
   },
   {
     id: "owner_category",
     label: "فئة محفوظة للمالك بالدستور (تغيير الدستور، تعيين قائد، إنفاق كبير، علاقة خارجية، هوية العلامة)",
-    test: /الدستور|constitution|تعيين قائد|appoint.*chief|إنفاق كبير|large spend|هوية العلامة|brand|علاقة خارجية/i,
+    test: /owner_category|الدستور|constitution|تعيين قائد|appoint.*chief|إنفاق كبير|large spend|هوية العلامة|brand|علاقة خارجية/i,
   },
   {
     id: "explicit",
     label: "طلب صريح من المالك أن لا يُقرَّر شيء بدونه",
-    test: /طلب صريح|explicit|لا تقرر بدوني|اسألني|ask me before|بدوني/i,
+    test: /explicit|طلب صريح|لا تقرر بدوني|اسألني|ask me before|بدوني/i,
   },
   {
     id: "stuck",
     label: "حلقة بلا تقدم (تجاوز حد المحاولات، تكرار الخطأ، وقت وتكلفة بلا نتيجة)",
-    test: /حلقة|loop|بلا تقدم|no progress|تجاوز|exceeded|تكرر|repeat|بلا نتيجة|stuck/i,
+    test: /stuck|حلقة|بلا تقدم|no progress|تجاوز|exceeded|تكرر|repeat|بلا نتيجة/i,
   },
 ] as const;
 
@@ -116,12 +116,29 @@ export function checkOwnerAsk(args: {
   const missing: Array<OwnerAskField | "options"> = OWNER_ASK_FIELDS.filter(
     (field) => !field.test.test(text),
   ).map((field) => field.id);
-  // The trigger is read from the "why you" line alone. Read from the whole card it would match
+  // The trigger is read from the "why you" field alone. Read from the whole card it would match
   // any word that merely appears there ("نشر" in a freer sentence), and the owner could not tell
-  // a preference from a permission.
-  const whyLine = text
-    .split("\n")
-    .find((line) => /لماذا أسألك|لماذا السؤال|why you|why the owner|نوع الغموض/i.test(line));
+  // a preference from a permission. A model that wraps a long reason leaves the trigger on a
+  // following line, so the field keeps its own lines until the next field's label.
+  const lines = text.split("\n");
+  const whyIndex = lines.findIndex((line) =>
+    /لماذا أسألك|لماذا السؤال|why you|why the owner|نوع الغموض/i.test(line),
+  );
+  const startsAnotherField = (line: string) =>
+    /^\s*(?:[-•*]\s*)?(?:ماذا حدث|ما جرّبت|ما جُرّب|توصيتي|توصية|المهلة|الرجوع|what happened|what I tried|my recommendation|recommendation|deadline|rollback)\b/i.test(
+      line,
+    );
+  const whyLine =
+    whyIndex < 0
+      ? undefined
+      : (() => {
+          const kept = [lines[whyIndex]!];
+          for (const line of lines.slice(whyIndex + 1)) {
+            if (kept.length > 3 || startsAnotherField(line)) break;
+            if (line.trim()) kept.push(line);
+          }
+          return kept.join("\n");
+        })();
   const trigger = whyLine
     ? OWNER_ASK_TRIGGERS.find((candidate) => candidate.test.test(whyLine))?.id
     : undefined;
@@ -131,8 +148,7 @@ export function checkOwnerAsk(args: {
   return { missing: options >= 2 ? missing : [...missing, "options"], trigger };
 }
 
-/** What the model reads back: every missing field, named, with the trigger list it must choose from. */
-export function ownerAskRefusal(missing: readonly string[]): string {
+/** What the model reads back: every missing field, named, with the trigger list it must choose from. */export function ownerAskRefusal(missing: readonly string[]): string {
   const names: Record<string, string> = Object.fromEntries(
     [...OWNER_ASK_FIELDS, { id: "options", label: "خياران إلى أربعة خيارات" }].map((field) => [
       field.id,
@@ -153,8 +169,37 @@ export function ownerAskRefusal(missing: readonly string[]): string {
   );
 }
 
-/** One calibrated answer the chief already holds, as the ledger stores it. */
-export type OwnerPreferenceFact = {
+/** The preference tag an owner question may carry: a repeatable answer the ledger keeps. */
+export type PreferenceTagRead =
+  | { kind: "absent" }
+  | { kind: "ok"; preference: { domain: string; key: string } }
+  | { kind: "invalid" };
+
+/**
+ * Read the tag the same way whatever shape the model sends it in. A weaker model sometimes passes
+ * the tag as JSON text, or leaves a field out; both are read here so the owner's answer is not
+ * silently lost, and an unusable tag is refused instead of dropped.
+ */
+export function readPreferenceTag(raw: unknown): PreferenceTagRead {
+  if (raw === undefined || raw === null) return { kind: "absent" };
+  let body: unknown = raw;
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return { kind: "absent" };
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch {
+      return { kind: "invalid" };
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { kind: "invalid" };
+  const entry = body as { domain?: unknown; key?: unknown };
+  const domain = typeof entry.domain === "string" ? entry.domain.trim() : "";
+  const key = typeof entry.key === "string" ? entry.key.trim() : "";
+  return domain && key ? { kind: "ok", preference: { domain, key } } : { kind: "invalid" };
+}
+
+/** One calibrated answer the chief already holds, as the ledger stores it. */export type OwnerPreferenceFact = {
   domain: string;
   key: string;
   value: string;

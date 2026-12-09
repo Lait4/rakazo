@@ -21,6 +21,7 @@ import type { FinishedShellCommand } from "../../../computers/sandbox/shell-comm
 import { liftMcpResultImages } from "../../../mcp/mcp-result-images.js";
 import { isVerbatimMcpResult } from "../../../mcp/verbatim-mcp-result.js";
 import { NO_RESPONSE } from "../../../runs/assembly/silent-reply.js";
+import { readPreferenceTag } from "../../../runs/tools/owner-question.js";
 import { providerToolCallId } from "../../../runs/turn/tool-call-ids.js";
 import { toolResultError } from "../../../runs/turn/tool-result-error.js";
 import { settleMsArg, textContentArg } from "../../../runs/turn/tool-text.js";
@@ -595,17 +596,13 @@ function toAgentTool(
                 // Our change (0041): who may ask the owner, and whether the question is a
                 // decision the owner can take, is decided before the card exists. A refusal is
                 // thrown so the model reads it and can fix the question in the same turn.
-                const rawPreference = args.preference;
-                const preference =
-                  rawPreference && typeof rawPreference === "object"
-                    ? (() => {
-                        const entry = rawPreference as { domain?: unknown; key?: unknown };
-                        const domain =
-                          typeof entry.domain === "string" ? entry.domain.trim() : "";
-                        const key = typeof entry.key === "string" ? entry.key.trim() : "";
-                        return domain && key ? { domain, key } : undefined;
-                      })()
-                    : undefined;
+                const tag = readPreferenceTag(args.preference);
+                const preference = tag.kind === "ok" ? tag.preference : undefined;
+                if (tag.kind === "invalid") {
+                  throw new Error(
+                    'The preference tag could not be read, so no card was made. Pass preference as {domain, key}, each one short word, for example {domain: "site", key: "tld"}. Nothing was sent.',
+                  );
+                }
                 const askRefusal = host.request.askGate?.({
                   question: String(args.question ?? ""),
                   ...(typeof args.detail === "string" && args.detail ? { detail: args.detail } : {}),
