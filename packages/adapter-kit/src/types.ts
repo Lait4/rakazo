@@ -800,7 +800,11 @@ export interface AgentRunRequest {
    * before an `ask_user` card can exist; a returned error is thrown to the model instead of
    * pausing the run. Absent means no policy is enforced for this run.
    */
-  askGate?: (ask: { question: string; detail?: string; options: string[] }) => { error: string } | undefined;
+  askGate?: (ask: {
+    question: string;
+    detail?: string;
+    options: string[];
+  }) => { error: string } | undefined;
   /** Why each built-in tool this run was not offered is unavailable, keyed by tool name. */
   unavailableToolReasons?: Readonly<Record<string, string>>;
   model: AgentRunModel;
@@ -1130,6 +1134,8 @@ export interface BackgroundJobPayloads {
   /** Drop the run-only logins and codes of a run still waiting on someone after the expiry. */
   "run.forget-secrets": { runId: string };
   "approval.expire": { runId: string; effectId: string };
+  /** A question nobody answered within the deployment's answer window. */
+  "question.expire": { runId: string };
   /** A paired device did not answer an invocation by its deadline. */
   "device.invocation-expire": { invocationId: string };
   /** Expire a call which rang out or a pickup which was never confirmed. */

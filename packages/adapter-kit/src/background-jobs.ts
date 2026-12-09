@@ -52,6 +52,7 @@ const payloadSchemas = {
   "skill.teaching-expire": z.object({ skillId: z.string().min(1) }),
   "run.forget-secrets": z.object({ runId: z.string().min(1) }),
   "approval.expire": z.object({ runId: z.string().min(1), effectId: z.string().min(1) }),
+  "question.expire": z.object({ runId: z.string().min(1) }),
   "device.invocation-expire": z.object({ invocationId: z.string().min(1) }),
   "call.expire": z.object({
     threadId: z.string().min(1),
@@ -355,6 +356,19 @@ export function runForgetSecretsJob(runId: string, availableAt: Date): Backgroun
     payload: { runId },
     availableAt,
     replaceKey: `run.forget-secrets:${runId}`,
+  };
+}
+
+/**
+ * Closes a question nobody answered by `availableAt` so the run carries on without an answer.
+ * Keyed to the run: a newer pause, or an answer, replaces the one pending cleanup.
+ */
+export function questionExpireJob(runId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "question.expire",
+    payload: { runId },
+    availableAt,
+    replaceKey: `question.expire:${runId}`,
   };
 }
 
