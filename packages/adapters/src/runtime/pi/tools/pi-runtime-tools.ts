@@ -592,6 +592,15 @@ function toAgentTool(
                     "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
                   );
                 }
+                // Our change (0041): who may ask the owner, and whether the question is a
+                // decision the owner can take, is decided before the card exists. A refusal is
+                // thrown so the model reads it and can fix the question in the same turn.
+                const askRefusal = host.request.askGate?.({
+                  question: String(args.question ?? ""),
+                  ...(typeof args.detail === "string" && args.detail ? { detail: args.detail } : {}),
+                  options: options.map((option) => String(option)),
+                });
+                if (askRefusal) throw new Error(askRefusal.error);
                 host.pausePending = true;
                 host.queue.push({
                   type: "ask",

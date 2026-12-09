@@ -168,6 +168,37 @@ describe("Pi choice asks", () => {
     expect(events.some((event) => event.type === "ask")).toBe(false);
   });
 
+  it("refuses the card when the run's own ask gate rejects the question", async () => {
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    const asked: unknown[] = [];
+    const gated = {
+      ...runRequest,
+      askGate: (ask: { question: string; detail?: string; options: string[] }) => {
+        asked.push(ask);
+        return { error: "Only the chief asks the owner, and this bot is in a team." };
+      },
+    };
+
+    await expect(async () => {
+      for await (const event of runtime.run(gated, runContext)) events.push(event);
+    }).rejects.toThrow("Only the chief asks the owner");
+    expect(asked).toEqual([
+      { question: "Which city should I use?", options: ["Berlin", "Seoul", "Toronto"] },
+    ]);
+    expect(events.some((event) => event.type === "ask")).toBe(false);
+  });
+
+  it("keeps the gate out of the way when it allows the question", async () => {
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    const allowed = { ...runRequest, askGate: () => undefined };
+
+    for await (const event of runtime.run(allowed, runContext)) events.push(event);
+
+    expect(events.some((event) => event.type === "ask")).toBe(true);
+  });
+
   it("rejects an empty choice set before emitting an ask", async () => {
     fakeAgentState.options = [];
     const runtime = new PiAgentRuntime();

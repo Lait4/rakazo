@@ -795,6 +795,12 @@ export interface AgentRunRequest {
   /** Server verified legacy attachment bytes remain available to file tools. */
   currentTurnImageFileFallback?: boolean;
   tools: ConnectorTool[];
+  /**
+   * Our change (0041): the owner's attention, decided outside the model. The runtime asks this
+   * before an `ask_user` card can exist; a returned error is thrown to the model instead of
+   * pausing the run. Absent means no policy is enforced for this run.
+   */
+  askGate?: (ask: { question: string; detail?: string; options: string[] }) => { error: string } | undefined;
   /** Why each built-in tool this run was not offered is unavailable, keyed by tool name. */
   unavailableToolReasons?: Readonly<Record<string, string>>;
   model: AgentRunModel;

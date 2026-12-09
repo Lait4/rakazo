@@ -4,6 +4,12 @@ import { BACKGROUND_HELPER_TRIGGER, isAppConnectionFollowUp, redactSecrets } fro
 import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { noteToolLookup } from "../../credential-providers/external-login-use.js";
+import {
+  checkOwnerAsk,
+  ownerAskMode,
+  ownerAskRefusal,
+  teamMemberAskRefusal,
+} from "../tools/owner-question.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
@@ -276,6 +282,20 @@ function modelTurnRequest(
     ),
     tools,
     unavailableToolReasons,
+    // Our change (0041): the owner's question policy, built here where the bot's standing is
+    // known. A team member never reaches the owner; the chief's question must be a decision the
+    // owner can take. RAKAZO_ASK_MODE=off leaves this undefined, so a rollback needs no rebuild.
+    ...(ownerAskMode() === "off"
+      ? {}
+      : {
+          askGate: (ask: { question: string; detail?: string; options: string[] }) => {
+            if (bot.teamId && !bot.isChief) return { error: teamMemberAskRefusal(bot.name) };
+            const verdict = checkOwnerAsk(ask);
+            if (verdict.missing.length === 0) return undefined;
+            if (ownerAskMode() === "audit") return undefined;
+            return { error: ownerAskRefusal(verdict.missing) };
+          },
+        }),
     // The live array: secrets learned later in the run redact too.
     secrets: runSecrets,
     model: mainRunModel,

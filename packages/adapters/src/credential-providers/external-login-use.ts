@@ -95,6 +95,12 @@ const CODE_CAPABLE = new Set<string>(CODE_CAPABLE_TOOLS);
  */
 export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "review_work",
+  // 0039–0040: the chief's signed report and the steward's read-only inventory. They read rows
+  // and write a ticket or a memory line through the product, never a file of their own.
+  "report_to_chief",
+  "list_model_keys",
+  "model_health_report",
+  "privileges_matrix",
   "request_hire",
   "approve_hire",
   "create_team",

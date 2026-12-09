@@ -357,7 +357,7 @@ function toolUsageLine(parts: {
     webLookupClause(disabled),
     ...secretGuidance(disabled),
     builtinOffered(disabled, "ask_user")
-      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more."
+      ? "Make a reasonable attempt before asking, stating any assumption or leaving placeholders. When you would end your reply asking the user to choose, call ask_user with the two to four best options instead of listing them in text; never use it for an optional offer to do more. A question to the owner carries all seven fields of a decision, labeled inside detail: ماذا حدث، ما جرّبت، لماذا أسألك (with the kind of gap: irreversible, owner_fact, conflict, owner_category, explicit, stuck)، توصيتي، المهلة والافتراضي، الرجوع. A question without them is refused before it reaches the owner, and the refusal lists what is missing."
       : undefined,
     builtinOffered(disabled, "connect_app")
       ? "Use connect_app when an app needs connecting or the user asks to connect one, then wait for them."
