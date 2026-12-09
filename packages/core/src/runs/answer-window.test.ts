@@ -47,4 +47,9 @@ describe("noAnswerNote", () => {
   it("counts one hour in the singular", () => {
     expect(noAnswerNote("سؤال", 60 * 60 * 1000)).toContain("within 1 hour.");
   });
+
+  it("names a span under an hour in minutes, not as zero hours", () => {
+    expect(noAnswerNote("سؤال", 2 * 60 * 1000)).toContain("within 2 minutes.");
+    expect(noAnswerNote("سؤال", 60 * 1000)).toContain("within 1 minute.");
+  });
 });

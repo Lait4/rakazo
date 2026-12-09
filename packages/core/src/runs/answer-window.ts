@@ -36,9 +36,15 @@ export function answerWindowOpen(raw: string | undefined = process.env.ANSWER_WI
  * acts silence can never authorise, and asks for one line about what still waits.
  */
 export function noAnswerNote(question: string, windowMs = OWNER_ANSWER_WINDOW_AFTER_MS): string {
-  const hours = Math.round((windowMs / (60 * 60 * 1000)) * 10) / 10;
+  const span =
+    windowMs < 60 * 60 * 1000
+      ? `${Math.max(1, Math.round(windowMs / 60_000))} minute${Math.round(windowMs / 60_000) === 1 ? "" : "s"}`
+      : (() => {
+          const hours = Math.round((windowMs / (60 * 60 * 1000)) * 10) / 10;
+          return `${hours} hour${hours === 1 ? "" : "s"}`;
+        })();
   return [
-    `Nobody answered "${question.trim()}" within ${hours} hour${hours === 1 ? "" : "s"}.`,
+    `Nobody answered "${question.trim()}" within ${span}.`,
     "This is not consent: nothing was approved, and nothing was denied.",
     "Do not ask this same question again.",
     "Continue with the part that needs no answer from the owner.",
