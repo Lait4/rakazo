@@ -290,7 +290,11 @@ async function commitAnswerRunInput(
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
   const expired = Boolean(input.expired);
-  if (expired && (!approvalAsk || input.answer !== "deny")) return null;
+  // An approval nobody answered expires as a deny. A plain question nobody answered expires with
+  // the written note that silence approved nothing, so the run can carry on with the rest.
+  if (expired && approvalAsk && input.answer !== "deny") return null;
+  if (expired && !approvalAsk && (!isTextAnswerableAsk(pendingAsk) || !input.answer.trim()))
+    return null;
   const secretRequest = {
     runId: input.runId,
     spaceId: input.spaceId,
