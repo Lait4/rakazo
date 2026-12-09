@@ -1308,6 +1308,7 @@ describe("pauseRunForInput", () => {
             .mockResolvedValueOnce({ nextEventSeq: 9 }),
         },
         message: { create: vi.fn().mockResolvedValue({ id: "message-1" }) },
+        ownerOutreach: { create: vi.fn().mockResolvedValue({ id: "outreach-1" }) },
         event: {
           create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
             ...event(data.seq),
@@ -1387,6 +1388,18 @@ describe("pauseRunForInput", () => {
         where: { id: "run-1" },
         select: { userId: true },
       });
+      if (owner)
+        expect(tx.ownerOutreach.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            spaceId: "workspace-1",
+            userId: owner,
+            runId: "run-1",
+            askMessageId: "message-1",
+            status: "waiting",
+            evidence: "none",
+          }),
+        });
+      else expect(tx.ownerOutreach.create).not.toHaveBeenCalled();
       expect(tx.event.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           runId: "run-1",
@@ -2655,6 +2668,7 @@ describe("answerRunInput approvals", () => {
       },
       task: { update: vi.fn(), updateMany: vi.fn() },
       externalEffect: { findFirst: vi.fn(), update: vi.fn() },
+      ownerOutreach: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       thread: { update: vi.fn().mockResolvedValue({ nextEventSeq: 10 }) },
       event: {
         create: vi.fn(async ({ data }: { data: { seq: number; type: string } }) => ({
@@ -2678,6 +2692,10 @@ describe("answerRunInput approvals", () => {
       }),
     ).resolves.toBe(true);
     expect(tx.externalEffect.update).not.toHaveBeenCalled();
+    expect(tx.ownerOutreach.updateMany).toHaveBeenCalledWith({
+      where: { runId: "run-1", status: "waiting" },
+      data: { status: "expired", evidence: "none", understoodAt: null },
+    });
     expect(tx.message.update).toHaveBeenCalledWith({
       where: { id: "message-1" },
       data: {
