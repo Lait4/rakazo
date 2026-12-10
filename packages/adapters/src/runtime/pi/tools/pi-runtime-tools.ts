@@ -414,6 +414,12 @@ function toAgentTool(
           // Keep a missing/invalid options value as-is so schema minItems can reject it;
           // coercing to [] would look like a valid empty list upstream.
           options,
+          // The tag is two short words naming the choice. It must survive this whitelist:
+          // dropping it here kept the owner's answer to three cards out of the record, while
+          // the model was told the card had gone through.
+          ...(raw.preference !== undefined && raw.preference !== null
+            ? { preference: raw.preference }
+            : {}),
         };
       }
       if (tool.name === "request_secret") {

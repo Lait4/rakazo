@@ -5,6 +5,7 @@ const fakeAgentState = vi.hoisted(() => ({
   question: "Which city should I use?" as string,
   options: ["Berlin", "Seoul", "Toronto"],
   detail: undefined as string | undefined,
+  preference: undefined as unknown,
   tools: [] as Array<{
     name: string;
     prepareArguments?: (args: unknown) => Record<string, unknown>;
@@ -32,6 +33,9 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
         question: fakeAgentState.question,
         options: fakeAgentState.options,
         ...(fakeAgentState.detail === undefined ? {} : { detail: fakeAgentState.detail }),
+        ...(fakeAgentState.preference === undefined
+          ? {}
+          : { preference: fakeAgentState.preference }),
       };
       const args = askUser.prepareArguments?.(raw) ?? raw;
       await askUser.execute("call-choice-1", args);
@@ -73,6 +77,10 @@ const choiceTool: ConnectorTool = {
     properties: {
       question: { type: "string" },
       options: { type: "array", items: { type: "string" } },
+      preference: {
+        type: "object",
+        properties: { domain: { type: "string" }, key: { type: "string" } },
+      },
     },
     required: ["question", "options"],
   },
@@ -102,6 +110,7 @@ describe("Pi choice asks", () => {
     fakeAgentState.tools = [];
     fakeAgentState.options = ["Berlin", "Seoul", "Toronto"];
     fakeAgentState.detail = undefined;
+    fakeAgentState.preference = undefined;
     fakeAgentState.question = "Which city should I use?";
   });
 
@@ -142,6 +151,41 @@ describe("Pi choice asks", () => {
         { id: "choice-3", label: "Toronto" },
       ],
     });
+  });
+
+  it("carries the owner's preference tag through to the card", async () => {
+    // The tag names a choice the owner should not be asked for twice. It used to be dropped by
+    // the argument whitelist, so the card went out, the owner answered, and nothing was kept.
+    fakeAgentState.preference = { domain: "site", key: "tld" };
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+
+    for await (const event of runtime.run(runRequest, runContext)) events.push(event);
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "ask",
+        preference: { domain: "site", key: "tld" },
+      }),
+    );
+  });
+
+  it("reads the tag when the model sends it as text, and refuses a broken one", async () => {
+    fakeAgentState.preference = '{"domain":"site","key":"tld"}';
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of runtime.run(runRequest, runContext)) events.push(event);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "ask",
+        preference: { domain: "site", key: "tld" },
+      }),
+    );
+
+    fakeAgentState.preference = { domain: "site" };
+    await expect(async () => {
+      for await (const _event of new PiAgentRuntime().run(runRequest, runContext));
+    }).rejects.toThrow("The preference tag could not be read");
   });
 
   it("rejects a blank question instead of posting a card nobody can answer", async () => {

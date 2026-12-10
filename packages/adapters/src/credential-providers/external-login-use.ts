@@ -128,6 +128,8 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "verify_claim",
   "conclude_experiment",
   "list_learning_state",
+  // The owner's learned preferences: a read of the record the chief keeps, no file and no screen.
+  "preference_decision",
   "agenda_add",
   "agenda_list",
   "agenda_update",
