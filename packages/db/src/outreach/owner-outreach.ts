@@ -68,16 +68,32 @@ export async function markOwnerAnswered(
  * The window passed with no answer. The question reached the owner only as far as the app can
  * prove — it was written, and nothing more — so understanding stays unproven.
  */
-export async function markOwnerExpired(
-  tx: Tx,
-  input: { runId: string; at?: Date },
-): Promise<void> {
+export async function markOwnerExpired(tx: Tx, input: { runId: string; at?: Date }): Promise<void> {
   const ledger = ledgerIn(tx);
   if (!ledger) return;
   await ledger.updateMany({
     where: { runId: input.runId, status: "waiting" },
     data: { status: "expired", evidence: "none", understoodAt: null },
   });
+}
+
+/**
+ * A run that moved on without an answer leaves its row saying "waiting" for a question nobody can
+ * answer any more — a claim the ledger cannot keep. Once the window has passed, silence is the
+ * truth, so the row is closed as silence. Rows still inside their window stay waiting.
+ */
+export async function closeSupersededOwnerQuestions(
+  prisma: PrismaClient,
+  input: { runId: string },
+  now = Date.now(),
+): Promise<number> {
+  const ledger = ledgerIn(prisma as unknown as Tx);
+  if (!ledger) return 0;
+  const closed = await ledger.updateMany({
+    where: { runId: input.runId, status: "waiting", deadline: { lte: new Date(now) } },
+    data: { status: "expired", evidence: "none", understoodAt: null },
+  });
+  return closed.count;
 }
 
 export type OwnerOutreachSummary = {

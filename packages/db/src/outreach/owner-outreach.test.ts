@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import {
+  closeSupersededOwnerQuestions,
   markOwnerAnswered,
   markOwnerExpired,
   ownerOutreachSummary,
@@ -93,6 +94,32 @@ describe("closing a waiting row", () => {
       where: { runId: "run-1", status: "waiting" },
       data: { status: "expired", evidence: "none", understoodAt: null },
     });
+  });
+
+  it("closes a question its run moved past, once the window has passed", async () => {
+    const tx = ledger();
+    const now = Date.parse("2026-12-10T12:00:00Z");
+    await expect(closeSupersededOwnerQuestions(tx as never, { runId: "run-1" }, now)).resolves.toBe(
+      1,
+    );
+    expect(tx.updateMany).toHaveBeenCalledWith({
+      where: {
+        runId: "run-1",
+        status: "waiting",
+        deadline: { lte: new Date(now) },
+      },
+      data: { status: "expired", evidence: "none", understoodAt: null },
+    });
+  });
+
+  it("leaves a superseded question inside its window alone", async () => {
+    const tx = {
+      ownerOutreach: {
+        create: vi.fn(),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+    };
+    await expect(closeSupersededOwnerQuestions(tx as never, { runId: "run-1" })).resolves.toBe(0);
   });
 });
 

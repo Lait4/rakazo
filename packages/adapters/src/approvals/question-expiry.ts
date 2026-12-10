@@ -2,7 +2,12 @@ import type { JobPublisher, JobTransaction } from "@rakazo/adapter-kit";
 import { questionExpireJob } from "@rakazo/adapter-kit";
 import { noAnswerNote, ownerAnswerWindowAfterMs } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { isTextAnswerableAsk, PENDING_ASK_SCAN, pendingAskIn } from "@rakazo/db";
+import {
+  closeSupersededOwnerQuestions,
+  isTextAnswerableAsk,
+  PENDING_ASK_SCAN,
+  pendingAskIn,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 
@@ -38,7 +43,12 @@ export async function expireQuestionCard(
     where: { id: input.runId },
     select: { status: true, spaceId: true, userId: true, updatedAt: true },
   });
-  if (run?.status !== "waiting_input") return false;
+  // A run that already moved on is not waiting on the owner any more, so its question can never
+  // be answered: the ledger row would say "waiting" forever. Past its window, silence is the truth.
+  if (run?.status !== "waiting_input") {
+    await closeSupersededOwnerQuestions(deps.prisma, input, now);
+    return false;
+  }
   // The window runs from the pause, so a job that fires early waits for the next delivery.
   if (now - run.updatedAt.getTime() < after) return false;
   const messages = await deps.prisma.message.findMany({
@@ -51,7 +61,10 @@ export async function expireQuestionCard(
     const pending = pendingAskIn(message);
     return pending && isTextAnswerableAsk(pending.ask);
   });
-  if (!card) return false;
+  if (!card) {
+    await closeSupersededOwnerQuestions(deps.prisma, input, now);
+    return false;
+  }
   const pending = pendingAskIn(card);
   if (!pending) return false;
   const answered = await deps.events.answerRunInput({

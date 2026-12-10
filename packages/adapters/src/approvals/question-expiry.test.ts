@@ -1,5 +1,5 @@
-import { noAnswerNote } from "@rakazo/core";
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { noAnswerNote } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { expireQuestionCard, scheduleQuestionExpiry } from "./question-expiry.js";
@@ -16,6 +16,7 @@ function deps(options: {
   blocks?: unknown[];
   answerRunInput?: ReturnType<typeof vi.fn>;
 }) {
+  const updateMany = vi.fn(async (_args: unknown) => ({ count: 1 }));
   const prisma = {
     run: {
       findUnique: vi.fn(async () => ({
@@ -30,15 +31,22 @@ function deps(options: {
         { id: "message-1", threadId: "thread-1", blocks: options.blocks ?? [askBlock()] },
       ]),
     },
+    ownerOutreach: { updateMany },
   };
   const events = {
     answerRunInput: options.answerRunInput ?? vi.fn(async () => true),
   };
   const jobs = { enqueue: vi.fn(async () => undefined), enqueueIn: vi.fn(async () => undefined) };
-  return { prisma, events, jobs } as unknown as {
+  return {
+    prisma,
+    events,
+    jobs,
+    ownerOutreachUpdate: updateMany,
+  } as unknown as {
     prisma: PrismaClient;
     events: ThreadEvents;
     jobs: JobPublisher & { enqueue: ReturnType<typeof vi.fn>; enqueueIn: ReturnType<typeof vi.fn> };
+    ownerOutreachUpdate: ReturnType<typeof vi.fn>;
   };
 }
 
@@ -79,6 +87,18 @@ describe("expireQuestionCard", () => {
     await expect(expireQuestionCard(d, { runId: "run-1" })).resolves.toBe(false);
     expect(answerRunInput).not.toHaveBeenCalled();
     expect(d.jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("closes the ledger of a question its run moved past, so it never says waiting forever", async () => {
+    const answerRunInput = vi.fn(async () => true);
+    const d = deps({ status: "completed", answerRunInput });
+    await expect(expireQuestionCard(d, { runId: "run-1" })).resolves.toBe(false);
+    expect(d.ownerOutreachUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ runId: "run-1", status: "waiting" }),
+        data: { status: "expired", evidence: "none", understoodAt: null },
+      }),
+    );
   });
 
   it("waits while the window has not passed yet", async () => {
