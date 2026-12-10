@@ -48,6 +48,15 @@ roles:
       - request_purchase
       - write_file
 
+  # 0044: عامل يحتاج shell لغرضه (العتاد والمفاتيح) ولا يقترب من المال أو البريد.
+  # سبب وجوده: سقف worker يمنع shell، وهذا البوت استخدمه فعلًا في جرد 2026-12-08.
+  technician:
+    allow:
+      - "*"
+    deny:
+      - send_email
+      - request_purchase
+
   builder:
     allow:
       - shell
@@ -84,7 +93,20 @@ roles:
       - send_email
       - request_purchase
 
-# ربط البوتات الحقيقية. البوتات التي ينشئها الرئيس لاحقًا تُضاف عند الحاجة،
-# وفي وضع audit لا يُمنع غير المربوط.
+# 0044: ربط بوتات الفرقة القائمة بأدوارها، لأن الوضع صار enforce.
+# الرئيس وقائد الفريق يُشتقان من تعيينهما، لكن الربط الصريح يغلب الاشتقاق.
+# البوتات التي يعيّنها الرئيس لاحقًا لا تحتاج صفًا هنا: دورها يأتي من عقد الإيجار.
 bots:
-  CHIEF_BOT_ID: chief
+  # الرئيس
+  cmxdh586yx310p6ie3cir4bb3: chief
+  # قائد-التنظيم
+  cmxdh5896kqktpnkgabyafuzo: lead
+  # الفرقة العاملة: كل الأدوات إلا shell
+  cmxdke24m9q8r2yvy6lzl3146: worker # باحث-التنظيم
+  cmxdke27fighxbk7jebawelws: worker # مولّد-التنظيم
+  cmxdke28baim0plvw4r4va008: worker # محلل-الفجوات
+  cmxdke29ncorw3hv6i836nmry: worker # منسّق-التنوع
+  cmxdke2amhgza08dixbi9dnje: worker # ناقد-التنظيم
+  cmxdke2bgihyhht1u7o1wx49q: worker # مطوّر-الدمج
+  cmxdke2c8xwdh0lyioud6zw3a: worker # كاتب-المقترحات
+  cmxdzvlpm446hxxc1pvvjpvt2: technician # أمين-العتاد والمفاتيح — يحتاج shell فعلًا (سجل 2026-12-08)

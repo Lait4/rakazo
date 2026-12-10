@@ -98,3 +98,4 @@ git rebase origin/main
 ```
 | 0036 | كل مستخدم جديد يبدأ برئيسه وفريق التنظيم تلقائيًا | ٣ — كود جديد + سطر في مسار إنشاء المساحة | `packages/db/src/bots/chief-office.*` · `chief-constitution.ts` · `account/bootstrap-user.ts` | مُطبَّق ومُختبَر حيًا | 2026-12-06 |
 | 0037 | خانة Protocol ومدخل Anthropic-compatible في شاشة ربط النموذج | ٣ — تعديل ملفَّي واجهة | `apps/web/src/pages/onboarding/use-onboarding-model.ts` · `model-step.tsx` | مُطبَّق ومُختبَر حيًّا | 2026-12-06 |
+| 0044 | فتح كل خصائص الحوكمة مع إبقائها متوافقة (توظيف، أدوار، دليل، مخبران) | ٢ — إعدادات بلا كود | `config/roles.yaml` · `docker-compose.local.yml` | مُطبَّق ومُختبَر حيًّا | 2026-12-10 |
