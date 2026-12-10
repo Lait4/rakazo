@@ -171,7 +171,7 @@ export const conversationTools: ConnectorTool[] = [
         preference: {
           type: "object",
           description:
-            'Chief only: the repeatable choice this card is asking about. Pass it whenever the owner is picking something you will need again, such as a domain, a name, a style or a default. The answer is then kept, and asking that same preference again is refused because the record already holds it.',
+            'Chief only: the repeatable choice this card is asking about. Pass it whenever the owner is picking something you will need again, such as a domain, a name, a style or a default. The answer is then kept, and asking that same preference again is refused because the record already holds it. When the gap is this preference, label the reason owner_fact, not irreversible: irreversible is for a step only the owner can take that cannot be undone, such as spending, signing, publishing or deleting.',
           properties: {
             domain: {
               type: "string",

@@ -88,8 +88,9 @@ describe("built-in tool bridge", () => {
     // adds its ticket-review description. Keep the ceiling just above the described set.
     // 0035 adds four authority names and their one-line descriptions to that index.
     // The owner-preference tag on ask_user carries its own description, so a chief that has to
-    // ask twice can see what the tag is for; keep the ceiling just above that.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_600);
+    // ask twice can see what the tag is for, including which reason to label it with; keep the
+    // ceiling just above that.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(42_200);
 
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
