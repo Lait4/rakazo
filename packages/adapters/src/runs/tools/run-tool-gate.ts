@@ -271,6 +271,11 @@ export async function gateToolCall(
         effectiveRole = lease?.role.trim().toLowerCase() || undefined;
       }
     }
+    // Our change (0044): a bot that sits in a team IS a worker — the same definition the
+    // company state prints. Deriving it here means a fresh install needs no ids written in
+    // roles.yaml: its Chief, lead and nine members all have a role, so nothing is unmapped
+    // and refused. An id in the file still wins, which is how one member gets technician.
+    if (!effectiveRole && ctx.bot.teamId) effectiveRole = "worker";
   }
   if (rolePolicy.mode !== "off") {
     const roleDenied = [...new Set([name, ...approvalToolNames])]

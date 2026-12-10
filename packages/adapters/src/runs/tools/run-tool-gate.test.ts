@@ -364,7 +364,17 @@ describe("gateToolCall: the role ceiling before approvals", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function roleCall(name: string) {
+  /** A ceiling that knows one role and no bot id: what a fresh install ships. */
+  function writeWorkerRoles() {
+    writeFileSync(
+      join(dir, "roles.yaml"),
+      ["default: deny", "roles:", "  worker:", "    allow: ['*']", "    deny: [shell]", ""].join(
+        "\n",
+      ),
+    );
+  }
+
+  function roleCall(name: string, botOverrides: Record<string, unknown> = {}) {
     const args = name === "web_search" ? { query: "test" } : {};
     const executionId = JSON.stringify(["pi-tool", "main", "role-1"]);
     const request: ToolRequest = {
@@ -390,7 +400,7 @@ describe("gateToolCall: the role ceiling before approvals", () => {
       deps: { prisma: {} },
       run: { id: "run-1", userId: "user-1", spaceId: "space-1", trigger: "user" },
       runId: "run-1",
-      bot: { id: "bot-1", name: "Helper" },
+      bot: { id: "bot-1", name: "Helper", ...botOverrides },
       thread: { id: "thread-1" },
       context: { signal: new AbortController().signal },
       source: { ownerStartedRun: true },
@@ -425,6 +435,32 @@ describe("gateToolCall: the role ceiling before approvals", () => {
     const outcome = await roleCall("web_search");
     expect(JSON.stringify(outcome)).not.toContain("role_denied");
   });
+
+  // Our change (0044): a fresh install has none of our bot ids, so the role is read from the
+  // appointment instead of the file. Without this every stock team member is refused everything.
+  it("reads a team member as a worker with no id written in roles.yaml", async () => {
+    writeWorkerRoles();
+    process.env.RAKAZO_ROLES_MODE = "enforce";
+    reloadRolePolicy();
+    const member = { id: "bot-from-another-install", teamId: "team-1" };
+    const refused = await roleCall("shell", member);
+    expect(refused).toMatchObject({
+      result: { error: expect.stringContaining("outside the worker role") },
+    });
+    const allowed = await roleCall("web_search", member);
+    expect(JSON.stringify(allowed)).not.toContain("role_denied");
+  });
+
+  it("still refuses a bot with no team and no role of its own", async () => {
+    writeWorkerRoles();
+    process.env.RAKAZO_ROLES_MODE = "enforce";
+    reloadRolePolicy();
+    const outcome = await roleCall("web_search", { id: "bot-alone" });
+    expect(outcome).toMatchObject({
+      result: { error: expect.stringContaining("outside the default role") },
+    });
+  });
+
 
   it("records but does not refuse in audit mode", async () => {
     process.env.RAKAZO_ROLES_MODE = "audit";
