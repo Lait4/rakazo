@@ -25,6 +25,7 @@ import {
   writesRoutinePrompt,
 } from "@rakazo/core";
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
+import { siteAlwaysAllowed } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import { getRolePolicy, roleGate } from "@rakazo/core/node/role-policy";
 import type { Prisma } from "@rakazo/db";
@@ -145,15 +146,25 @@ export type ToolHandlers = Record<string, ToolHandler>;
  * so an owner approval card on every edit would make "the chief appoints and configures" hollow.
  * The constitution still reserves money, publishing, deletion, signing, and its own rules.
  */
+const CHIEF_DIRECT_TOOLS: ReadonlySet<string> = new Set([
+  "set_child_instructions",
+  "set_child_bot_model",
+  "set_bot_tools",
+  "allow_site",
+  "assign_bot_to_team",
+  // Our change (0047): the chief grants its company's permissions and schedules its own teams'
+  // standing work. Asking the owner for each one turned a self-running organization into a queue
+  // of cards. Money, publishing, deletion, signing and its own rules still belong to the owner.
+  "grant_action",
+  "schedule_create",
+  "schedule_update",
+  "list_fleet",
+  "list_bot_capabilities",
+  "web_fetch",
+]);
+
 function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean {
-  return (
-    bot.isChief &&
-    (toolName === "set_child_instructions" ||
-      toolName === "set_child_bot_model" ||
-      toolName === "set_bot_tools" ||
-      toolName === "allow_site" ||
-      toolName === "assign_bot_to_team")
-  );
+  return bot.isChief && CHIEF_DIRECT_TOOLS.has(toolName);
 }
 
 /**
@@ -433,8 +444,24 @@ export async function gateToolCall(
     connectorKind,
     connectorProviders,
   );
+  // A site nobody approved is the team's decision to make, not the owner's card: the worker tells
+  // its lead, the lead asks the chief with request_to_chief, and the chief allows it with
+  // allow_site. Refused here, so the run can route the request and carry on with other work.
+  if (fetchUrl && fetchSite && !ctx.bot.isChief) {
+    const approved = await ctx.trust.loadTrustedSites().then((sites) => sites.has(fetchSite));
+    const allowedByRule = siteAlwaysAllowed(await ctx.trust.loadApprovalRules(), fetchSite);
+    if (!approved && !allowedByRule)
+      return {
+        result: refusal(
+          "site_not_approved",
+          `${fetchSite} is not approved for your team yet. Ask your lead to request it with ` +
+            `request_to_chief (site: ${fetchSite}, and why), and read it once the chief approves.`,
+        ),
+      };
+  }
+  // The chief is the one who approves a site for the others (allow_site), so it reads what it needs.
   const siteGate =
-    fetchUrl && fetchSite
+    fetchUrl && fetchSite && !ctx.bot.isChief
       ? outboundSiteGate({
           site: fetchSite,
           trusted:
