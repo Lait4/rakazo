@@ -314,6 +314,21 @@ function PromptAskCard({
           {block.detail}
         </pre>
       ) : null}
+      {!answered && block.status !== "answered" && block.expiresAt ? (
+        <p className="mt-2 text-body-sm text-muted-foreground" data-testid="ask-expiry">
+          <Trans>Closes on its own on</Trans>{" "}
+          {new Intl.DateTimeFormat(undefined, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          }).format(new Date(block.expiresAt))}{" "}
+          <Trans>if nobody answers; silence approves nothing.</Trans>
+        </p>
+      ) : null}
+      {block.rejected ? (
+        <p className="mt-3 text-body font-medium text-muted-foreground">
+          <Trans>Closed: this was not your question, so nothing was answered.</Trans>
+        </p>
+      ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form
           className="mt-3 space-y-2"

@@ -474,6 +474,43 @@ it("announces an expired question as expired with no option chosen", async () =>
   expect(button("BLondon")!.getAttribute("aria-pressed")).toBe("false");
 });
 
+it("says when an unanswered question closes on its own", async () => {
+  const expiresAt = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "pending",
+    expiresAt,
+    actions: [{ id: "paris", label: "Paris" }],
+  });
+  expect(container.querySelector('[data-testid="ask-expiry"]')?.textContent).toContain(
+    "silence approves nothing",
+  );
+});
+
+it("keeps the expiry line off a card that is already answered", async () => {
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "answered",
+    answer: "paris",
+    expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+    actions: [{ id: "paris", label: "Paris" }],
+  });
+  expect(container.querySelector('[data-testid="ask-expiry"]')).toBeNull();
+});
+
+it("marks a question the owner closed as not answered", async () => {
+  await render({
+    kind: "ask",
+    text: "Which city?",
+    status: "answered",
+    rejected: true,
+    actions: [{ id: "paris", label: "Paris" }],
+  });
+  expect(container.textContent).toContain("not your question");
+});
+
 it("leaves an unanswered question's options as plain actions", async () => {
   await render({
     kind: "ask",

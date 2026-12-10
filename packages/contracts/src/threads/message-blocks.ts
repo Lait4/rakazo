@@ -203,6 +203,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     expired: z.literal(true).optional(),
     /** The owner said the question itself is wrong; nothing was learned about the value. */
     rejected: z.literal(true).optional(),
+    /** When an unanswered card closes on its own, so the page can say so before he reads it. */
+    expiresAt: z.string().datetime().optional(),
     /** A login the user used for this run only instead of saving it. */
     remembered: z.literal(false).optional(),
     actions: z

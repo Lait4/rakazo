@@ -1,7 +1,9 @@
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import {
+  answerWindowOpen,
   displayName,
   OWNER_QUESTION_WRONG_ANSWER_ID,
+  ownerAnswerWindowAfterMs,
   redactSecrets,
   TAKEOVER_COMPUTER_PENDING_STATE,
 } from "@rakazo/core";
@@ -64,6 +66,10 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
         ...(safeDetail ? { detailFormat: "text" as const } : {}),
         ...(event.preference ? { preference: event.preference } : {}),
         status: "pending",
+        // The deadline is part of the card, not only of the run: he reads when silence decides.
+        ...(answerWindowOpen()
+          ? { expiresAt: new Date(Date.now() + ownerAnswerWindowAfterMs()).toISOString() }
+          : {}),
         actions: (await isFirstBotOpening(ctx))
           ? [...(safeActions ?? []), IMPORT_ACTION]
           : [
