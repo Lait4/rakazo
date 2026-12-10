@@ -172,6 +172,28 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   boards: bySpace,
   tickets: bySpace,
   ticket_comments: bySpace,
+  ticket_reviews: bySpace,
+
+  // Our organization and owner-ledger rows (0024, 0031, 0040): a team, its seats, the leases
+  // that carry a hired worker's role, and what the owner was asked, preferred and closed.
+  // They all carry spaceId, so a Space moves with its own structure and nothing is left behind.
+  teams: bySpace,
+  role_leases: bySpace,
+  hire_requests: bySpace,
+  work_requests: bySpace,
+  permission_requests: bySpace,
+  grants: bySpace,
+  chief_agenda_items: bySpace,
+  owner_observations: bySpace,
+  owner_outreach: bySpace,
+  owner_preferences: bySpace,
+  owner_question_blocks: bySpace,
+  playbook_entries: bySpace,
+  claim_verifications: bySpace,
+  improvement_experiments: bySpace,
+  lab_packages: bySpace,
+  path_attempts: bySpace,
+  escalation_deliveries: bySpace,
   external_conversations: bySpace,
   external_messages: {
     space: `"externalConversationId" IN (SELECT e.id FROM external_conversations e WHERE e."spaceId" = ANY($1))`,

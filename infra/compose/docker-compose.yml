@@ -39,6 +39,26 @@ x-app-environment: &app-environment # Runtime
   WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
   TICKET_BOARD_ENABLED:
+  # The organization's own settings: the role ceiling, hiring, evidence, the ladder, the
+  # owner's answer window and the team limits. Empty passes nothing, so a stock deploy is
+  # unchanged; see docs/our-changes/0044-open-every-feature.md.
+  ANSWER_WINDOW_EXPIRE_AFTER_MS:
+  RAKAZO_AGENT_BOT_USD:
+  RAKAZO_AGENT_RUN_USD:
+  RAKAZO_ASK_MODE:
+  RAKAZO_AUDIT_ANCHOR_FILE:
+  RAKAZO_AUDIT_ANCHOR_KEY:
+  RAKAZO_ESCALATION_TOKEN:
+  RAKAZO_ESCALATION_URL:
+  RAKAZO_EVIDENCE_MODE:
+  RAKAZO_HIERARCHY_MODE:
+  RAKAZO_HIRING_MODE:
+  RAKAZO_LEASE_HOURS:
+  RAKAZO_LEASE_MODE:
+  RAKAZO_ROLES_FILE:
+  RAKAZO_ROLES_MODE:
+  RAKAZO_TEAMS_MAX:
+  RAKAZO_TEAM_WORKERS_MAX:
   AUTH_RATE_LIMIT_ENABLED:
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
@@ -507,6 +527,8 @@ services:
       API_HOST: "0.0.0.0"
       API_PORT:
       BETTER_AUTH_SECRET:
+      # Our change (0044): the chief's heartbeat writes a signed line, so its key is API only.
+      RAKAZO_HEARTBEAT_KEY:
       BETTER_AUTH_URL:
       WEB_ORIGIN:
       RAKAZO_EXTRA_AUTH_ORIGINS:

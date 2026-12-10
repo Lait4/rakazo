@@ -46,6 +46,25 @@ async function requestHire(_ctx: RunContext, call: ToolCall) {
 }
 
 /**
+ * Our change (0044): a worker's role name must be one the role ceiling knows. While the
+ * ceiling is enforced a bot whose lease names an unknown role has every tool refused with
+ * "not-allowed", so the appointment would succeed and the worker be useless. The chief speaks
+ * Arabic first and invents role names, so this refuses early and names the roles that work.
+ * With the ceiling off a role name is a label only, and anything is accepted.
+ */
+function refuseUnknownRole(roleName: string): { error: string } | undefined {
+  const policy = getRolePolicy();
+  if (policy.mode === "off") return undefined;
+  const known = Object.keys(policy.roles);
+  if (known.includes(roleName)) return undefined;
+  return {
+    error:
+      `"${roleName}" is not a role on this deployment, so every tool on the new worker would ` +
+      `be refused. Appoint with one of: ${known.join(", ")}.`,
+  };
+}
+
+/**
  * The chief alone turns an approved request into a worker. The new bot is bound to the
  * team and records who appointed it, so no worker exists without a request and a chief.
  */
@@ -80,6 +99,9 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
       });
     if (/chief|رئيس/i.test(roleName))
       return call.finish({ error: "The chief cannot appoint itself or another chief." });
+    // Checked here, before the request row exists: a refused appointment must file nothing.
+    const unknownName = refuseUnknownRole(roleName);
+    if (unknownName) return call.finish(unknownName);
     const team = await deps.prisma.team.findFirst({
       where: { id: teamId, spaceId: run.spaceId },
       select: { id: true },
@@ -104,6 +126,8 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   // The chief may appoint others, never itself and never another chief.
   if (request.requestedByBotId !== bot.id && /chief|رئيس/i.test(request.roleName))
     return call.finish({ error: "The chief cannot appoint itself or another chief." });
+  const unknownRole = refuseUnknownRole(request.roleName);
+  if (unknownRole) return call.finish(unknownRole);
 
   const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
   if (budget.error) return call.finish(budget);
@@ -252,6 +276,13 @@ async function importTeam(ctx: RunContext, call: ToolCall) {
     return call.finish({
       error: `The blueprint has ${blueprint.workers.length} workers; a team holds ${teamWorkersMax()}. A higher ceiling is the owner's decision, not yours.`,
     });
+  // Each worker's name becomes its role lease, so the ceiling has to know it before the first
+  // row is written: a bad name must cost no half-built team.
+  for (const worker of blueprint.workers) {
+    const unknownWorkerRole = refuseUnknownRole(worker.name);
+    if (unknownWorkerRole)
+      return call.finish({ ...unknownWorkerRole, worker: worker.name, source: importedFrom });
+  }
   const budget = await checkAgentBudget(deps.prisma, { runId: run.id, botId: bot.id });
   if (budget.error) return call.finish(budget);
 

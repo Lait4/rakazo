@@ -14,6 +14,21 @@ vi.mock("../../messaging/bot-messages.js", async (importOriginal) => ({
   messageBot: vi.fn(async () => ({ ok: true, botId: "chief-1", name: "Chief", delivered: "" })),
 }));
 
+/** The ceiling is off in these tests unless one turns it on: a role name is then a label. */
+const roleCeiling = vi.hoisted(() => ({
+  mode: "off" as string,
+  roles: { worker: { allow: ["*"], deny: [] } } as Record<string, unknown>,
+}));
+
+vi.mock("@rakazo/core/node/role-policy", () => ({
+  getRolePolicy: () => ({
+    mode: roleCeiling.mode,
+    default: "deny",
+    bots: {},
+    roles: roleCeiling.roles,
+  }),
+}));
+
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   recordAuditEvent: vi.fn(async () => undefined),
@@ -46,6 +61,7 @@ beforeEach(() => {
   vi.mocked(recordAuditEvent).mockClear();
   vi.mocked(spawnBot).mockReset();
   vi.mocked(messageBot).mockClear();
+  roleCeiling.mode = "off";
   vi.stubEnv("RAKAZO_HIRING_MODE", "enforce");
   vi.stubEnv("RAKAZO_AGENT_RUN_USD", "");
   vi.stubEnv("RAKAZO_AGENT_BOT_USD", "");
@@ -249,6 +265,34 @@ describe("approve_hire", () => {
       error: "The chief cannot appoint itself or another chief.",
     });
     expect(createRequest).not.toHaveBeenCalled();
+  });
+
+  // Our change (0044): with the ceiling enforced, an unknown role name refuses every tool on
+  // the new worker, so the appointment is refused instead of producing a bot that cannot work.
+  it("refuses a role name the ceiling does not know, and names the ones it does", async () => {
+    roleCeiling.mode = "enforce";
+    const { call, createRequest, createLease } = fakeChiefCtx(true, null);
+    const result = (await call({ team_id: "team-1", role_name: "محلل-بيانات" })) as {
+      error: string;
+    };
+    expect(result.error).toContain("is not a role on this deployment");
+    expect(result.error).toContain("worker");
+    expect(spawnBot).not.toHaveBeenCalled();
+    expect(createRequest).not.toHaveBeenCalled();
+    expect(createLease).not.toHaveBeenCalled();
+  });
+
+  it("appoints a role the ceiling knows while it is enforced", async () => {
+    roleCeiling.mode = "enforce";
+    vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-3", name: "Worker" } as never);
+    const { call, createLease } = fakeChiefCtx(true, null);
+    await expect(call({ team_id: "team-1", role_name: "worker" })).resolves.toEqual({
+      botId: "worker-3",
+      name: "Worker",
+    });
+    expect(createLease).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ role: "worker" }) }),
+    );
   });
 
   it("refuses a request to appoint another chief", async () => {
