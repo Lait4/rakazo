@@ -5,6 +5,7 @@ import { isDatabaseUnavailable, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { noteToolLookup } from "../../credential-providers/external-login-use.js";
 import {
+  blockedQuestionRefusal,
   checkOwnerAsk,
   knownPreferenceRefusal,
   ownerAskMode,
@@ -199,6 +200,16 @@ async function modelTurnRequest(
       }),
     )
     .catch(() => []);
+  // Questions the owner already turned down, loaded here for the same reason: a boundary he set
+  // must reach the gate even when the record has no answer for that key.
+  const ownerQuestionBlocks = await Promise.resolve()
+    .then(() =>
+      deps.prisma.ownerQuestionBlock.findMany({
+        where: { spaceId: run.spaceId, userId: run.userId, until: { gt: new Date() } },
+        select: { domain: true, key: true, reason: true, until: true },
+      }),
+    )
+    .catch(() => []);
   // Keep these snapshots on the live turn. Replayed history comes from stored chat messages.
   const turnData = currentTurnDataInPrompt
     ? currentTurnDataPrompt(redactedMemoryContext, redactedScratchpadContext)
@@ -319,6 +330,9 @@ async function modelTurnRequest(
               return { error: ownerAskRefusal(verdict.missing) };
             }
             if (ownerAskMode() === "audit") return undefined;
+            // A question he turned down stays closed, even when the record has no answer for it.
+            const closed = blockedQuestionRefusal(ask, ownerQuestionBlocks);
+            if (closed) return { error: closed };
             // A tagged repeat of an answered preference is answered from the record, so the
             // owner is not asked the same thing twice.
             const known = knownPreferenceRefusal(

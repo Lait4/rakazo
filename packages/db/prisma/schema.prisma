@@ -3982,6 +3982,25 @@ model PermissionRequest {
   @@map("permission_requests")
 }
 
+/// A question the owner turned down or ignored. What he chooses is a preference; what he refuses
+/// to be asked is a boundary, and asking it again costs his attention twice for nothing. A block
+/// expires so a boundary he set months ago does not silence a question that became relevant.
+model OwnerQuestionBlock {
+  id        String   @id @default(cuid())
+  spaceId   String
+  userId    String
+  domain    String
+  key       String
+  /// wrong: he said this is not a question for him. ignored: a card on it expired unanswered.
+  reason    String
+  until     DateTime
+  createdAt DateTime @default(now())
+
+  @@unique([spaceId, userId, domain, key])
+  @@index([spaceId, userId, until])
+  @@map("owner_question_blocks")
+}
+
 /// One attempt to reach the owner: when the question went out, and what proves it was understood.
 /// A level is written only with proof — an in-app answer proves understanding, silence proves
 /// nothing — so a report can never call a broadcast a conversation.

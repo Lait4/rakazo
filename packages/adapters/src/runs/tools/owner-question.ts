@@ -251,6 +251,46 @@ export function knownPreferenceRefusal(
   );
 }
 
+/** A boundary the owner set by turning a question down, as the gate reads it. */
+export type OwnerQuestionBlockFact = {
+  domain: string;
+  key: string;
+  reason: string;
+  until: Date;
+};
+
+/**
+ * A question the owner already turned down does not come back. He refused it once, so its cost is
+ * paid; asking again pays it twice and teaches nothing. An expiry is a soft no with a shorter
+ * window, so a card he merely ignored also stays quiet for a while. Both end, and a changed
+ * question — another key in the same domain — is free to ask.
+ */
+export function blockedQuestionRefusal(
+  ask: { preference?: { domain: string; key: string }; trigger?: string },
+  blocks: readonly OwnerQuestionBlockFact[],
+  now = Date.now(),
+): string | undefined {
+  if (!ask.preference) return undefined;
+  const row = blocks.find(
+    (candidate) =>
+      candidate.domain === ask.preference!.domain &&
+      candidate.key === ask.preference!.key &&
+      candidate.until.getTime() > now,
+  );
+  if (!row) return undefined;
+  const days = Math.max(1, Math.ceil((row.until.getTime() - now) / (24 * 60 * 60 * 1000)));
+  const why =
+    row.reason === "wrong"
+      ? "he said this question is not for him"
+      : "a card on it expired and he never answered";
+  return (
+    `The owner already closed this question (${row.domain}/${row.key}): ${why}. It stays ` +
+    `closed for ${days} more day(s). Decide on the recorded answer if there is one, otherwise ` +
+    "take the safe default you had and report it. Do not ask it again; another question is free. " +
+    "Nothing was sent."
+  );
+}
+
 /** A worker inside a team never asks the owner: the chain is worker → lead → chief. */
 export function teamMemberAskRefusal(name: string): string {
   return (

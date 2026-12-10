@@ -1,5 +1,10 @@
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
-import { displayName, redactSecrets, TAKEOVER_COMPUTER_PENDING_STATE } from "@rakazo/core";
+import {
+  displayName,
+  OWNER_QUESTION_WRONG_ANSWER_ID,
+  redactSecrets,
+  TAKEOVER_COMPUTER_PENDING_STATE,
+} from "@rakazo/core";
 import { storedMessageBlocks } from "@rakazo/db";
 import { MAX_APPROVAL_DETAIL_LENGTH, truncate } from "../../approvals/approval-ask.js";
 import { scheduleQuestionExpiry } from "../../approvals/question-expiry.js";
@@ -61,7 +66,12 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
         status: "pending",
         actions: (await isFirstBotOpening(ctx))
           ? [...(safeActions ?? []), IMPORT_ACTION]
-          : safeActions,
+          : [
+              ...(safeActions ?? []),
+              // A question about the owner's own preference carries the way to say the question
+              // itself is wrong, so a bad question costs him one tap instead of a wrong answer.
+              ...(event.preference ? [WRONG_QUESTION_ACTION] : []),
+            ],
       },
     ],
     // Keep unredacted labels on the run for resume; message blocks stay redacted.
@@ -80,6 +90,12 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
 }
 
 const IMPORT_ACTION = { id: AGENT_IMPORT_ASK_ACTION_ID, label: "Move from another assistant" };
+
+/** The extra action on a preference question: he has no answer because the question is wrong. */
+const WRONG_QUESTION_ACTION = {
+  id: OWNER_QUESTION_WRONG_ANSWER_ID,
+  label: "هذا ليس سؤالي",
+};
 
 /** The first question the bot a new account starts with asks, as it introduces itself. */
 async function isFirstBotOpening({ deps, run, bot }: RunContext): Promise<boolean> {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OWNER_ASK_TRIGGERS,
+  blockedQuestionRefusal,
   checkOwnerAsk,
   readPreferenceTag,
   knownPreferenceRefusal,
@@ -250,5 +251,50 @@ describe("the owner's question, decided in code", () => {
       if (previous === undefined) delete process.env.RAKAZO_ASK_MODE;
       else process.env.RAKAZO_ASK_MODE = previous;
     }
+  });
+});
+
+describe("blockedQuestionRefusal", () => {
+  const now = Date.parse("2026-12-10T00:00:00Z");
+  const ask = { preference: { domain: "site", key: "tld" }, trigger: "owner_fact" };
+
+  it("refuses a question the owner said is not his", () => {
+    const refusal = blockedQuestionRefusal(
+      ask,
+      [{ domain: "site", key: "tld", reason: "wrong", until: new Date(now + 30 * 86_400_000) }],
+      now,
+    );
+    expect(refusal).toContain("not for him");
+    expect(refusal).toContain("30 more day(s)");
+    expect(refusal).toContain("Nothing was sent.");
+  });
+
+  it("refuses a question he only ignored, for the shorter window", () => {
+    const refusal = blockedQuestionRefusal(
+      ask,
+      [{ domain: "site", key: "tld", reason: "ignored", until: new Date(now + 5 * 86_400_000) }],
+      now,
+    );
+    expect(refusal).toContain("expired and he never answered");
+  });
+
+  it("lets a closed question pass once its window ends", () => {
+    expect(
+      blockedQuestionRefusal(
+        ask,
+        [{ domain: "site", key: "tld", reason: "wrong", until: new Date(now - 1) }],
+        now,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("leaves a different question in the same domain free", () => {
+    expect(
+      blockedQuestionRefusal(
+        { preference: { domain: "site", key: "logo" } },
+        [{ domain: "site", key: "tld", reason: "wrong", until: new Date(now + 86_400_000) }],
+        now,
+      ),
+    ).toBeUndefined();
   });
 });

@@ -65,3 +65,6 @@ export function preferenceDecision(
       `${row.evidenceCount} answer(s) of yours; it is reversible — correct me if I am wrong.`,
   };
 }
+
+/** The card action that says "this is not a question for me" instead of answering it. */
+export const OWNER_QUESTION_WRONG_ANSWER_ID = "owner-question-wrong";

@@ -23,6 +23,7 @@ import {
   isConversationalRun,
   isSecretAskBlock,
   messageReaction,
+  OWNER_QUESTION_WRONG_ANSWER_ID,
   resolveAskChoice,
   SITE_SENDING_TOOLS,
   toolAllowsStandingApproval,
@@ -43,6 +44,7 @@ import {
   recordOwnerQuestion,
 } from "../outreach/owner-outreach.js";
 import { learnOwnerPreference } from "../outreach/owner-preference.js";
+import { blockOwnerQuestion } from "../outreach/owner-question-block.js";
 import {
   JsonColumnMismatchError,
   JsonObject,
@@ -172,6 +174,14 @@ export const APPROVAL_EXPIRED_RESULT = {
 /** What request_secret returns to the bot once the user dismissed its card. */
 const DISMISSED_SECRET_RESULT = { ok: false, dismissed: true } as const;
 const DISMISSED_SECRET_PROMPT = "The user dismissed this request.";
+
+/**
+ * What the run is told when the owner says the question itself is wrong. He was not answering, so
+ * the run must ask something else or decide; the same question will not be shown to him again.
+ */
+const REJECTED_QUESTION_ANSWER =
+  "The owner said this question is not his to answer, so it was not answered. Do not ask that " +
+  "again: take the safe default you wrote and report it, or ask a different question.";
 
 export interface RunSecretWriter {
   withPrepared?<T>(
@@ -304,6 +314,14 @@ async function commitAnswerRunInput(
   const choiceAsk = !approvalAsk && !secretAsk && Boolean(pendingAsk.actions?.length);
   const selectedChoice = choiceAsk ? resolveAskChoice(input.answer, pendingAsk.actions) : undefined;
   const dismissed = Boolean(input.dismiss);
+  // A preference question the owner turned down as the wrong question. Not an answer: it teaches
+  // nothing about the value, and it closes the question instead of filling it.
+  const rejectedQuestion = Boolean(
+    pendingAsk.preference &&
+      !approvalAsk &&
+      !secretAsk &&
+      input.answer === OWNER_QUESTION_WRONG_ANSWER_ID,
+  );
   // A secret request can be turned down; every other card needs an answer.
   if (dismissed && (!secretAsk || input.answer)) return null;
   const expired = Boolean(input.expired);
@@ -570,6 +588,18 @@ async function commitAnswerRunInput(
         ...(pendingAsk.credential ? { result: { credentialSaved: pendingAsk.credential } } : {}),
       },
     });
+  } else if (rejectedQuestion) {
+    await tx.task.update({
+      where: { id: run.taskId },
+      data: {
+        prompt: resumePrompt(
+          { ...run, trigger: resumedTrigger },
+          pendingAsk.text,
+          REJECTED_QUESTION_ANSWER,
+        ),
+      },
+      select: { id: true },
+    });
   } else {
     const resumeLabel = selectedChoice
       ? resumeChoiceLabel(selectedChoice, run.checkpoint)
@@ -600,6 +630,7 @@ async function commitAnswerRunInput(
             : {}),
           ...(dismissed ? { dismissed: true as const } : {}),
           ...(expired ? { expired: true as const } : {}),
+          ...(rejectedQuestion ? { rejected: true as const } : {}),
           ...(input.remember === false ? { remembered: false as const } : {}),
           ...(editedDraft && pendingAsk.outgoingDraft
             ? { outgoingDraft: { ...pendingAsk.outgoingDraft, values: editedDraft.values } }
@@ -625,7 +656,27 @@ async function commitAnswerRunInput(
   // An answer to a tagged preference becomes structure the next turn can act on. Silence never
   // does: an expired card taught nothing, and a secret answer is not a preference.
   const preference = pendingAsk.preference;
-  if (preference && !expired && !secretAsk && !dismissed) {
+  if (preference && rejectedQuestion) {
+    await blockOwnerQuestion(tx, {
+      spaceId: input.spaceId,
+      userId: run.userId,
+      domain: preference.domain,
+      key: preference.key,
+      reason: "wrong",
+    });
+  }
+  // A card nobody answered is a soft no: the same question stays quiet for a while, so a silence
+  // is never read as a request to ask again tomorrow.
+  if (preference && expired) {
+    await blockOwnerQuestion(tx, {
+      spaceId: input.spaceId,
+      userId: run.userId,
+      domain: preference.domain,
+      key: preference.key,
+      reason: "ignored",
+    });
+  }
+  if (preference && !expired && !secretAsk && !dismissed && !rejectedQuestion) {
     await learnOwnerPreference(tx, {
       spaceId: input.spaceId,
       userId: run.userId,
