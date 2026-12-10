@@ -7,6 +7,14 @@
 /** The confidence at which repeated answers are strong enough to decide without asking. */
 export const PREFERENCE_ACT_CONFIDENCE = 3;
 
+/**
+ * The confidence at which the record itself answers a repeated question, whatever the chief
+ * labelled it. Asking the owner a fourth time for the same answer is not caution, it is amnesia;
+ * the one exception the gate keeps is a question the owner asked to be asked (explicit) or one
+ * that changes his standing rules (owner_category).
+ */
+export const PREFERENCE_KNOWN_CONFIDENCE = 4;
+
 /** A preference older than this is a memory, not current evidence. */
 export const PREFERENCE_FRESH_DAYS = 180;
 

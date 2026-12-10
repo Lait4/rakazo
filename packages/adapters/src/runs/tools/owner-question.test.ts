@@ -151,11 +151,34 @@ describe("the owner's question, decided in code", () => {
     );
     expect(refusal).toContain('"rakazo.sa"');
     expect(refusal).toContain("confidence 4/5 from 3 answer(s)");
-    expect(refusal).toContain("low-risk, reversible, and inside that domain");
+    expect(refusal).toContain("Use it as his answer");
     expect(refusal).toContain("Nothing was sent.");
   });
 
-  it("still asks about a reserved or irreversible choice", () => {
+  it("answers an irreversible repeat once the owner has confirmed it four times", () => {
+    // A chief that labels every preference question irreversible would ask forever; four
+    // confirmations of the same value are the owner's standing choice and answer the repeat.
+    const now = Date.parse("2026-12-09T00:00:00Z");
+    const facts = [
+      {
+        domain: "brand",
+        key: "domain",
+        value: "rakazo.sa",
+        confidence: 4,
+        evidenceCount: 3,
+        lastEvidenceAt: new Date(now),
+      },
+    ];
+    expect(
+      knownPreferenceRefusal(
+        { preference: { domain: "brand", key: "domain" }, trigger: "irreversible" },
+        facts,
+        now,
+      ),
+    ).toContain('"rakazo.sa"');
+  });
+
+  it("still asks the owner what only he can decide", () => {
     const now = Date.parse("2026-12-09T00:00:00Z");
     const facts = [
       {
@@ -167,13 +190,6 @@ describe("the owner's question, decided in code", () => {
         lastEvidenceAt: new Date(now),
       },
     ];
-    expect(
-      knownPreferenceRefusal(
-        { preference: { domain: "brand", key: "domain" }, trigger: "irreversible" },
-        facts,
-        now,
-      ),
-    ).toBeUndefined();
     expect(
       knownPreferenceRefusal(
         { preference: { domain: "brand", key: "domain" }, trigger: "owner_category" },
