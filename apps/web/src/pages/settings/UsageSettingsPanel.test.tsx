@@ -352,6 +352,20 @@ it("marks a token total that leaves out calls with no count", async () => {
   }
 });
 
+it("says a provider does not price its tokens instead of showing a dash", async () => {
+  const panel = await renderPanel();
+  try {
+    breakdown.fetch.mockImplementation(async (input: Input) => {
+      const usage = usageFor(input);
+      return { ...usage, totals: { ...usage.totals, costUsd: null } };
+    });
+    await panel.pick("Today");
+    expect(panel.totals()).toEqual(["3", "467", "Not priced by the provider"]);
+  } finally {
+    await panel.unmount();
+  }
+});
+
 it("says the request failed instead of showing zero spend", async () => {
   const panel = await renderPanel();
   try {

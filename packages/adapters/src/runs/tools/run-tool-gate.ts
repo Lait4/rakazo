@@ -150,6 +150,8 @@ function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean
     bot.isChief &&
     (toolName === "set_child_instructions" ||
       toolName === "set_child_bot_model" ||
+      toolName === "set_bot_tools" ||
+      toolName === "allow_site" ||
       toolName === "assign_bot_to_team")
   );
 }
@@ -350,11 +352,15 @@ export async function gateToolCall(
   // can take the branch below, so a real deployment never skips the owner-grant check.
   const grantDelegate = ctx.deps.prisma.grant;
   if (reservedCheck && grantDelegate) {
+    // Our change (0047): the chief authorizes its company's own permissions, so a lead asks the
+    // chief and work moves without the owner. Spending money stays the owner's alone: it cannot be
+    // undone, and no bot carries it on the owner's behalf.
+    const ownerOnly = reservedCheck === "money";
     const grants = await grantDelegate.findMany({
       where: {
         spaceId: run.spaceId,
         action: reservedCheck,
-        source: "owner",
+        source: ownerOnly ? "owner" : { in: ["owner", "chief"] },
         granteeBotId: ctx.bot.id,
         revokedAt: null,
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],

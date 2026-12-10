@@ -31,6 +31,7 @@ import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import type { SidebarSearch } from "./use-sidebar-search";
+import { WaitingForYou } from "./waiting-for-you";
 
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
 export function focusSidebarSearch() {
@@ -298,7 +299,18 @@ export function ShellSidebar({
               }}
             />
           ) : (
-            roster
+            <>
+              {/* Our change (0046): a member's card is stopped work the owner cannot see. */}
+              <WaitingForYou
+                bots={bots}
+                mini={mini}
+                navigate={(path) => {
+                  setMobileOpen(false);
+                  navigate(path);
+                }}
+              />
+              {roster}
+            </>
           )}
         </div>
         {/* One height limit for every shelf, so open shelves never squeeze out the chat list. */}

@@ -19,13 +19,21 @@ function fakePrisma(chiefExists = false) {
   const sections: { id: string; name: string }[] = [];
   const prisma = {
     bot: {
-      findFirst: vi.fn(async ({ where }: { where?: { spawnKey?: string; id?: string } } = {}) => {
-        if (where?.spawnKey) {
-          return spawnKeys.has(where.spawnKey) ? { id: where.spawnKey } : null;
-        }
-        if (where?.id) return { id: where.id };
-        return chiefExists ? { id: "chief-old" } : null;
-      }),
+      findFirst: vi.fn(
+        async (
+          { where }: { where?: { spawnKey?: string; id?: string; isChief?: boolean } } = {},
+        ) => {
+          if (where?.spawnKey) {
+            return spawnKeys.has(where.spawnKey) ? { id: where.spawnKey } : null;
+          }
+          if (where?.id) return { id: where.id };
+          if (where?.isChief) {
+            if (spawnKeys.has("chief-office")) return { id: "chief-1" };
+            return chiefExists ? { id: "chief-old" } : null;
+          }
+          return chiefExists ? { id: "chief-old" } : null;
+        },
+      ),
       update: vi.fn(async ({ where, data }: never) => {
         created.push({ kind: "bot.update", data: { where, data } as never });
         return {};
@@ -127,9 +135,10 @@ describe("ensureChiefOffice", () => {
     const sectionUpdates = created
       .map((entry) => entry.data as { where?: { id?: string }; data?: { sectionId?: string } })
       .filter((entry) => entry.data?.sectionId);
-    expect(sectionUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 1);
+    // The Chief heads the group too, so the sidebar never shows it as "Unassigned".
+    expect(sectionUpdates).toHaveLength(ORG_TEAM_MEMBERS.length + 2);
     expect(sectionUpdates.map((entry) => entry.where?.id).sort()).toEqual(
-      ["lead-1", ...ORG_TEAM_MEMBERS.map((member) => `worker-${member.key}`)].sort(),
+      ["chief-1", "lead-1", ...ORG_TEAM_MEMBERS.map((member) => `worker-${member.key}`)].sort(),
     );
     expect(sectionUpdates[0]!.data!.sectionId).toBe("section-1");
   });

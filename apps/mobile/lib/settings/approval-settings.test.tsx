@@ -231,8 +231,8 @@ it("offers Auto only once an approval model can decide, and explains a chosen Au
   state.settings = { ...state.settings, mode: "auto", checkerAvailable: false };
   await render();
   expect(choices()).toEqual(["Never ask", "Auto*", "Ask"]);
-  expect(row()).toBe("Approvals | Auto | Add a model in Settings to use this.");
-  expect(spoken()).toBe("Approvals, Auto, Add a model in Settings to use this.");
+  expect(row()).toBe("Approvals | Auto | Auto needs its own reviewing model, separate from the chat model. Add one in Settings.");
+  expect(spoken()).toBe("Approvals, Auto, Auto needs its own reviewing model, separate from the chat model. Add one in Settings.");
 });
 
 it("offers a retry in the row when the first load fails", async () => {

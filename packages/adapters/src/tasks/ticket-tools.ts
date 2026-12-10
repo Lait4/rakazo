@@ -58,6 +58,41 @@ async function ownBotInSpace(
     }),
   );
 }
+/**
+ * Our change (0046): a ticket wakes its assignee, so opening one on a bot is talking to it.
+ * The chain is the product's own rule, not a deployment option: the chief hands work to a lead,
+ * a lead hands it to its own team, and nobody walks around the lead. A bot with no team has no
+ * lead to go through, so the chief reaches it directly.
+ */
+async function chainRefusal(
+  deps: TicketToolDeps,
+  input: { spaceId: string; botId?: string },
+  assigneeBotId: string,
+): Promise<string | null> {
+  if (!input.botId || input.botId === assigneeBotId) return null;
+  const rows = await deps.prisma.bot.findMany({
+    where: {
+      id: { in: [input.botId, assigneeBotId] },
+      spaceId: input.spaceId,
+      archivedAt: null,
+    },
+    select: { id: true, isChief: true, isTeamLead: true, teamId: true },
+  });
+  const actor = rows.find((row) => row.id === input.botId);
+  const target = rows.find((row) => row.id === assigneeBotId);
+  if (!actor || !target) return "Unknown bot.";
+  if (actor.isChief) {
+    if (target.isChief) return "The chief does not take assigned work.";
+    if (target.isTeamLead || !target.teamId) return null;
+    return "The chief gives work to a team lead, not to a worker. Open it on the lead, who distributes it inside the team.";
+  }
+  if (actor.isTeamLead && actor.teamId) {
+    if (target.teamId === actor.teamId && !target.isTeamLead) return null;
+    return "A team lead assigns work to its own team only.";
+  }
+  return "Only a team lead or the chief assigns work to another bot.";
+}
+
 const LIST_TICKETS_LIMIT = 50;
 const LIST_DESCRIPTION_CHARS = 200;
 
@@ -150,6 +185,37 @@ export function evidenceHash(evidence: string): string {
   return createHash("sha256").update(evidence.trim(), "utf8").digest("hex");
 }
 
+/** A worker usually writes its proof as a comment line, not into the ticket field. */
+const EVIDENCE_LINE = /^[\s>*_]*evidence[\s*_]*[:：][\s*_]*(.+)$/im;
+
+export function evidenceFromComment(body: string): string | null {
+  const value = EVIDENCE_LINE.exec(body)?.[1]?.trim();
+  if (!value || /^\(?none\)?$/i.test(value)) return null;
+  return value.replace(/[\s*_]+$/, "").slice(0, 2000);
+}
+
+/**
+ * The last evidence line the assignee itself wrote on the ticket. Read so a ticket whose field is
+ * empty is not called "no evidence" while the worker's proof sits in a comment above it.
+ */
+export async function latestWorkerEvidence(
+  prisma: Pick<PrismaClient, "ticketComment">,
+  ticket: { id: string; assigneeBotId: string | null },
+): Promise<string | null> {
+  if (!ticket.assigneeBotId) return null;
+  const comments = await prisma.ticketComment.findMany({
+    where: { ticketId: ticket.id, authorBotId: ticket.assigneeBotId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { body: true },
+    take: 20,
+  });
+  for (const comment of comments) {
+    const evidence = evidenceFromComment(comment.body);
+    if (evidence) return evidence;
+  }
+  return null;
+}
+
 export type EvidenceAssessment = {
   verdict: "pass" | "fail";
   reasons: string[];
@@ -220,7 +286,8 @@ export async function reviewTicketWork(
   if (!ticket.assigneeBotId)
     return { error: "The ticket has no assignee, so there is no worker's evidence to review." };
 
-  const assessment = assessEvidence(ticket.evidence);
+  const evidence = (ticket.evidence?.trim() ? ticket.evidence : await latestWorkerEvidence(deps.prisma, ticket)) ?? "";
+  const assessment = assessEvidence(evidence);
   const note = input.note?.trim();
   const review = await deps.prisma.ticketReview.create({
     data: {
@@ -230,14 +297,14 @@ export async function reviewTicketWork(
       assigneeBotId: ticket.assigneeBotId,
       verdict: assessment.verdict,
       reasons: assessment.reasons,
-      evidenceHash: evidenceHash(ticket.evidence ?? ""),
+      evidenceHash: evidenceHash(evidence),
     },
   });
   const comment = [
     `Review: ${assessment.verdict.toUpperCase()}`,
     ...assessment.reasons.map((reason) => `- ${reason}`),
     note ? `Note: ${note}` : "",
-    ticket.evidence ? `Evidence: ${sliceWellFormed(ticket.evidence, 600)}` : "Evidence: (none)",
+    evidence ? `Evidence: ${sliceWellFormed(evidence, 600)}` : "Evidence: (none)",
   ]
     .filter(Boolean)
     .join("\n");
@@ -257,7 +324,7 @@ export async function reviewTicketWork(
     userId: input.userId,
     id: ticket.id,
     status: nextStatus,
-    ...(assessment.verdict === "pass" ? { evidence: ticket.evidence ?? "" } : {}),
+    ...(assessment.verdict === "pass" && evidence ? { evidence } : {}),
   });
   if ("error" in updated) return { error: updated.error ?? "Ticket update failed." };
   if (!updated.ticket) return { error: "Ticket update failed." };
@@ -397,6 +464,8 @@ export async function createTicket(
   if (!parsed.success) return { error: ticketInputError(parsed.error) };
   const data = parsed.data;
   if (!(await ownBotInSpace(deps, input, data.assigneeBotId))) return { error: "Unknown bot." };
+  const chainError = await chainRefusal(deps, input, data.assigneeBotId);
+  if (chainError) return { error: chainError };
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const row = await deps.prisma.$transaction(async (tx) => {
     const number = await allocateTicketNumber(tx, board.id);
@@ -445,6 +514,10 @@ export async function updateTicket(
   const data = parsed.data;
   if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
     return { error: "Unknown bot." };
+  if (data.assigneeBotId) {
+    const chainError = await chainRefusal(deps, input, data.assigneeBotId);
+    if (chainError) return { error: chainError };
+  }
   const board = await ensureBoard(deps.prisma, input.spaceId);
   const result = await deps.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM tickets WHERE id = ${data.id} AND "spaceId" = ${input.spaceId} FOR UPDATE`;
@@ -556,7 +629,16 @@ export async function commentTicket(
         body: parsed.data.body,
       },
     });
-    await tx.ticket.update({ where: { id: ticket.id }, data: { updatedAt: new Date() } });
+    // Our change (0046): the worker's own "Evidence:" line becomes the ticket's evidence, so a
+    // proof written as a comment is not reported later as "the ticket has no evidence".
+    const adopted =
+      input.botId && input.botId === ticket.assigneeBotId && !ticket.evidence?.trim()
+        ? evidenceFromComment(parsed.data.body)
+        : null;
+    await tx.ticket.update({
+      where: { id: ticket.id },
+      data: adopted ? { evidence: adopted, updatedAt: new Date() } : { updatedAt: new Date() },
+    });
     return comment;
   });
   await deps.onTicketChange?.({

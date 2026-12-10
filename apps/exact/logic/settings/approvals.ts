@@ -61,7 +61,7 @@ function modeDetail(mode: ApprovalMode, autoAvailable: boolean): string {
   if (mode === "auto")
     return autoAvailable
       ? "A model approves routine actions and asks you about the rest."
-      : "Add a model in Settings to use this.";
+      : "Auto needs its own reviewing model, separate from the chat model. Add one in Settings.";
   if (mode === "never")
     return "Asks only before purchases and the first use of your computer. Only Block rules apply.";
   return "Asks before sending, spending or changing anything in your apps.";

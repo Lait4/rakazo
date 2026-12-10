@@ -84,6 +84,9 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
     cost,
     date: dayLabel,
   } = usageFormatters(i18n.locale, data?.overTimeUnit ?? "day");
+  // A dash reads as zero spend; a provider that reports tokens but no price is a different fact.
+  const spend = (costUsd: number | null | undefined, tokens: number | null | undefined) =>
+    costUsd == null && tokens ? t`Not priced by the provider` : cost(costUsd);
 
   const ranges: { id: UsageDateRange; label: string }[] = [
     { id: "today", label: t`Today` },
@@ -205,7 +208,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
             label: t`Tokens`,
             value: `${number(totals?.totalTokens)}${totals?.tokensPartial ? "+" : ""}`,
           },
-          { label: t`Cost`, value: cost(totals?.costUsd) },
+          { label: t`Cost`, value: spend(totals?.costUsd, totals?.totalTokens) },
         ].map((stat) => (
           <SettingsCard key={stat.label} className="py-3">
             <dt className="text-body-sm text-muted-foreground">{stat.label}</dt>
@@ -312,7 +315,11 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                     <TableCell className="text-right tabular-nums">
                       {number(row.outputTokens)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{cost(row.costUsd)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{spend(
+                      row.costUsd,
+                      row.totalTokens ??
+                        (row.inputTokens ?? 0) + (row.outputTokens ?? 0) + (row.cachedTokens ?? 0),
+                    )}</TableCell>
                   </TableRow>
                 );
               })}
@@ -365,7 +372,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
                   <TableCell className="text-right tabular-nums">
                     {number(row.totalTokens)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{cost(row.costUsd)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{spend(row.costUsd, row.totalTokens)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

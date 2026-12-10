@@ -121,7 +121,12 @@ function fakeChiefCtx(
     deps: {
       prisma: {
         bot: { update: updateBot, count: async () => 0 },
-        team: { findFirst: async () => team },
+        botSection: {
+          findFirst: async () => null,
+          create: async () => ({ id: "section-1" }),
+          count: async () => 0,
+        },
+        team: { findFirst: async () => team, findUnique: async () => team },
         hireRequest: {
           findFirst: async () => request,
           update: updateRequest,
@@ -286,13 +291,26 @@ describe("approve_hire", () => {
     roleCeiling.mode = "enforce";
     vi.mocked(spawnBot).mockResolvedValue({ botId: "worker-3", name: "Worker" } as never);
     const { call, createLease } = fakeChiefCtx(true, null);
-    await expect(call({ team_id: "team-1", role_name: "worker" })).resolves.toEqual({
+    await expect(
+      call({ team_id: "team-1", role_name: "worker", tools: ["read_file"] }),
+    ).resolves.toEqual({
       botId: "worker-3",
       name: "Worker",
     });
     expect(createLease).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ role: "worker" }) }),
     );
+  });
+
+  it("refuses an appointment that names no tools, and files nothing", async () => {
+    const { call, createLease, createRequest } = fakeChiefCtx(true, null);
+    const result = (await call({ team_id: "team-1", role_name: "worker" })) as {
+      error?: string;
+    };
+    expect(result.error).toContain("read_file");
+    expect(spawnBot).not.toHaveBeenCalled();
+    expect(createLease).not.toHaveBeenCalled();
+    expect(createRequest).not.toHaveBeenCalled();
   });
 
   it("refuses a request to appoint another chief", async () => {
@@ -327,7 +345,16 @@ describe("assign_bot_to_team", () => {
             update: updateBot,
             count: async () => 0,
           },
-          team: { findFirst: async () => input.team ?? null, update: updateTeam },
+          botSection: {
+            findFirst: async () => null,
+            create: async () => ({ id: "section-1" }),
+            count: async () => 0,
+          },
+          team: {
+            findFirst: async () => input.team ?? null,
+            findUnique: async () => input.team ?? null,
+            update: updateTeam,
+          },
           $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
             fn({ bot: { update: updateBot }, team: { update: updateTeam } }),
         },
@@ -822,12 +849,22 @@ describe("grant_action (0030)", () => {
     });
   });
 
-  it("refuses a grant that skipped the owner card", async () => {
+  it("refuses money that skipped the owner card", async () => {
     const { call, create } = grantCtx({ bypassApproval: true });
     await expect(call(valid)).resolves.toEqual({
-      error: "This grant needs the owner's explicit approval.",
+      error: "Spending money needs the owner's own approval, not the chief's.",
     });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("grants a permission the chief authorizes, without the owner", async () => {
+    const { call, create } = grantCtx({ bypassApproval: true });
+    await expect(
+      call({ ...valid, action: "publishing", reason: "Publish the team's weekly report." }),
+    ).resolves.toMatchObject({ ok: true, action: "publishing" });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ source: "chief" }) }),
+    );
   });
 
   it("refuses a non-chief grant request", async () => {
@@ -1048,5 +1085,74 @@ describe("report_to_chief", () => {
       error: "Only a team lead reports to the chief. Workers use request_to_lead.",
     });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("set_bot_tools (0047)", () => {
+  function fakeEquipCtx(input: {
+    chief?: boolean;
+    target?: Record<string, unknown> | null;
+  }) {
+    const updateBot = vi.fn(async () => undefined);
+    const ctx = {
+      deps: {
+        prisma: {
+          bot: { findFirst: async () => input.target ?? null, update: updateBot },
+        },
+      },
+      run: { id: "run-1", userId: "user-1", spaceId: "space-1", threadId: "thread-1" },
+      bot: { id: "chief-1", name: "Chief", spaceId: "space-1", isChief: input.chief ?? true },
+      thread: { id: "thread-1" },
+      runId: "run-1",
+    };
+    const call = (args: Record<string, unknown>) =>
+      hireTools.set_bot_tools!(ctx as never, {
+        name: "set_bot_tools",
+        args,
+        finish: async (result: unknown) => result,
+      } as never);
+    return { call, updateBot };
+  }
+
+  const worker = { id: "worker-1", name: "عامل", isChief: false, teamId: "team-1" };
+
+  it("turns off everything the chief did not list, keeping the request loop", async () => {
+    const { call, updateBot } = fakeEquipCtx({ target: worker });
+    const result = (await call({
+      bot_id: "worker-1",
+      tools: ["read_file", "write_file", "shell"],
+      reason: "needs to write the report",
+    })) as { ok?: boolean; tools: string[] };
+    expect(result.ok).toBe(true);
+    expect(result.tools).toContain("request_to_lead");
+    const written = (updateBot.mock.calls as unknown[][])[0]![0] as {
+      data: { disabledBuiltinTools: string[] };
+    };
+    expect(written.data.disabledBuiltinTools).toContain("web_search");
+    expect(written.data.disabledBuiltinTools).not.toContain("read_file");
+    expect(written.data.disabledBuiltinTools).not.toContain("request_to_lead");
+  });
+
+  it("refuses when the caller is not the chief", async () => {
+    const { call, updateBot } = fakeEquipCtx({ chief: false, target: worker });
+    const result = (await call({ bot_id: "worker-1", tools: ["shell"] })) as { error?: string };
+    expect(result.error).toContain("chief");
+    expect(updateBot).not.toHaveBeenCalled();
+  });
+
+  it("refuses a bot outside a team, and a name the runtime does not offer", async () => {
+    const loose = fakeEquipCtx({ target: { ...worker, teamId: null } });
+    const noTeam = (await loose.call({ bot_id: "worker-1", tools: ["shell"] })) as {
+      error?: string;
+    };
+    expect(noTeam.error).toContain("team");
+
+    const real = fakeEquipCtx({ target: worker });
+    const unknown = (await real.call({
+      bot_id: "worker-1",
+      tools: ["shell", "make_coffee"],
+    })) as { error?: string };
+    expect(unknown.error).toContain("make_coffee");
+    expect(real.updateBot).not.toHaveBeenCalled();
   });
 });

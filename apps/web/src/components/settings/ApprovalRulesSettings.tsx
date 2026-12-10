@@ -111,7 +111,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
 
   const modeDetail =
     autoReview?.mode === "auto" && !autoReview.checkerAvailable
-      ? t`Add a model in Settings to use this.`
+      ? t`Auto needs its own reviewing model, separate from the chat model. Add one in Settings.`
       : autoReview?.mode === "auto"
         ? t`A model approves routine actions and asks you about the rest.`
         : autoReview?.mode === "never"

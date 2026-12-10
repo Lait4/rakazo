@@ -27,6 +27,7 @@ export * from "./bots/bot-email-sends.js";
 export * from "./bots/bot-instructions.js";
 export * from "./bots/bot-repository.js";
 export * from "./bots/chief-office.js";
+export * from "./bots/team-section.js";
 export { CHIEF_CONSTITUTION, CHIEF_OFFICE, CHIEF_OFFICE_CHARTER } from "./bots/chief-constitution.js";
 export * from "./bots/bot-update.js";
 export * from "./bots/memory-config.js";

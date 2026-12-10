@@ -31,7 +31,7 @@ export function ApprovalModeRow({
   const current = choices.find((choice) => choice.key === settings?.mode)?.label;
   const detail =
     settings?.mode === "auto" && !settings.checkerAvailable
-      ? t`Add a model in Settings to use this.`
+      ? t`Auto needs its own reviewing model, separate from the chat model. Add one in Settings.`
       : settings?.mode === "auto"
         ? t`A model approves routine actions and asks you about the rest.`
         : settings?.mode === "never"

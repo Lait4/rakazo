@@ -1,5 +1,6 @@
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { createRepos } from "./bot-repository.js";
+import { ensureTeamSection } from "./team-section.js";
 import {
   CHIEF_CONSTITUTION,
   CHIEF_DESCRIPTION,
@@ -144,24 +145,18 @@ export async function ensureOrgTeamMembers(
 
   // The roster is one visible group in the sidebar, not eight loose bots. A bot section is the
   // system's own grouping: the same collapsible header other sections use, shared by the team.
-  const sectionName = CHIEF_OFFICE.teamName;
-  const section =
-    (await prisma.botSection.findFirst({
-      where: { spaceId: input.spaceId, name: sectionName },
-      select: { id: true },
-    })) ??
-    (await prisma.botSection.create({
-      data: {
-        spaceId: input.spaceId,
-        userId: input.userId,
-        name: sectionName,
-        position: await prisma.botSection.count({ where: { spaceId: input.spaceId } }),
-      },
-      select: { id: true },
-    }));
-  for (const botId of [input.leadId, ...memberIds]) {
-    await prisma.bot.update({ where: { id: botId }, data: { sectionId: section.id } });
-  }
+  // The Chief runs the office but sits outside its team, so the roster left it alone under
+  // "Unassigned". It heads the same group instead.
+  const chief = await prisma.bot.findFirst({
+    where: { spaceId: input.spaceId, isChief: true },
+    select: { id: true },
+  });
+  await ensureTeamSection(prisma, {
+    spaceId: input.spaceId,
+    userId: input.userId,
+    name: CHIEF_OFFICE.teamName,
+    botIds: [chief?.id, input.leadId, ...memberIds],
+  });
 
   return { createdNames };
 }

@@ -177,14 +177,20 @@ function OpenPage({
             detail={t`It may have been deleted, or it belongs to someone else.`}
             onClose={close}
           />
-        ) : failed || viewer.failed ? (
+        ) : failed ? (
           <PageNotice
             title={t`This page couldn't load`}
             detail={t`Check your connection and try again.`}
-            onRetry={() => {
-              if (failed) void page.refetch();
-              if (viewer.failed) viewer.retry();
-            }}
+            onRetry={() => void page.refetch()}
+            onClose={close}
+          />
+        ) : viewer.failed ? (
+          // The page's own code stopped, not the network: blaming the connection sends the owner
+          // to the wrong place and hides the failure from the bot that saved the page.
+          <PageNotice
+            title={t`This page couldn't open`}
+            detail={t`Its code stopped before the page was drawn. Ask its bot to save it again.`}
+            onRetry={() => viewer.retry()}
             onClose={close}
           />
         ) : null

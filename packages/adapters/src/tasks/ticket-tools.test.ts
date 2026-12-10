@@ -366,11 +366,32 @@ function mutationDeps(initial = ticket()) {
   };
   const prisma = {
     ...boardSpace(),
-    bot: { findFirst: vi.fn(async () => ({ id: "bot-2" })) },
+    bot: {
+      findFirst: vi.fn(async () => ({ id: "bot-2" })),
+      // A lead and its own worker, so the chain check passes unless a test says otherwise.
+      findMany: vi.fn(
+        async ({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
+          (where?.id?.in ?? []).map((id, index) => ({
+            id,
+            isChief: false,
+            isTeamLead: index === 0,
+            teamId: "team-1" as string | null,
+          })),
+      ),
+    },
     ticket: tx.ticket,
     ticketComment: { findMany: vi.fn(async () => []) },
     ticketReview: {
-      findMany: vi.fn(async () => []),
+      // A lead and its own worker, so the chain check passes unless a test says otherwise.
+      findMany: vi.fn(
+        async ({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
+          (where?.id?.in ?? []).map((id, index) => ({
+            id,
+            isChief: false,
+            isTeamLead: index === 0,
+            teamId: "team-1" as string | null,
+          })),
+      ),
       create: vi.fn(recordReview),
     },
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
@@ -571,6 +592,34 @@ describe("ticket mutations", () => {
     });
     expect(s.changes).toHaveBeenCalledWith(expect.objectContaining({ wakeAssignee: false }));
   });
+  it("keeps the worker's Evidence line as the ticket's evidence (0046)", async () => {
+    const s = mutationDeps();
+    await commentTicket(s.deps, {
+      spaceId: "ws",
+      botId: "bot-1",
+      id: "t1",
+      body: "خلصت الشغلة.\n\nEvidence: shared/pricing/copy-final.md (12862 بايت)",
+    });
+    expect(s.tx.ticket.update).toHaveBeenCalledWith({
+      where: { id: "t1" },
+      data: expect.objectContaining({ evidence: "shared/pricing/copy-final.md (12862 بايت)" }),
+    });
+  });
+
+  it("ignores an Evidence line from a bot that is not the assignee (0046)", async () => {
+    const s = mutationDeps();
+    await commentTicket(s.deps, {
+      spaceId: "ws",
+      botId: "bot-2",
+      id: "t1",
+      body: "Review: FAIL\n- no_evidence: the ticket has no evidence\nEvidence: (none)",
+    });
+    expect(s.tx.ticket.update).toHaveBeenCalledWith({
+      where: { id: "t1" },
+      data: { updatedAt: expect.any(Date) },
+    });
+  });
+
   it("reads tickets with their comments", async () => {
     const s = mutationDeps();
     await expect(getTicket(s.deps, { spaceId: "ws", ref: "RAK-1" })).resolves.toEqual({
@@ -622,6 +671,77 @@ describe("ticket mutations", () => {
       updateTicket(s.deps, { spaceId: "ws", userId: "user-1", id: "t1", ownerBotId: "foreign" }),
     ).resolves.toHaveProperty("error");
     expect(s.prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("assigning a ticket follows the chain (0046)", () => {
+  const chief = { id: "chief", isChief: true, isTeamLead: false, teamId: null };
+  const lead = { id: "lead", isChief: false, isTeamLead: true, teamId: "team-1" };
+  const worker = { id: "worker", isChief: false, isTeamLead: false, teamId: "team-1" };
+  const otherWorker = { id: "other", isChief: false, isTeamLead: false, teamId: "team-2" };
+
+  async function createOn(
+    rows: Array<{ id: string; isChief: boolean; isTeamLead: boolean; teamId: string | null }>,
+    botId: string,
+    ownerBotId: string,
+  ) {
+    const s = mutationDeps();
+    s.prisma.bot.findMany.mockResolvedValue(rows);
+    const result = await createTicket(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      botId,
+      ownerBotId,
+      title: "Ship",
+    });
+    return { result, s };
+  }
+
+  it("refuses the chief opening a worker's ticket", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const { result, s } = await createOn([chief, worker], "chief", "worker");
+    expect(result).toHaveProperty("error", expect.stringContaining("team lead"));
+    expect(s.prisma.$transaction).not.toHaveBeenCalled();
+    expect(s.changes).not.toHaveBeenCalled();
+  });
+
+  it("lets the chief open it on the lead, and a lead on its own worker", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const onLead = await createOn([chief, lead], "chief", "lead");
+    expect(onLead.result).toHaveProperty("ticket.ref");
+    const onWorker = await createOn([lead, worker], "lead", "worker");
+    expect(onWorker.result).toHaveProperty("ticket.ref");
+  });
+
+  it("refuses a lead reaching another team's worker", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const { result } = await createOn([lead, otherWorker], "lead", "other");
+    expect(result).toHaveProperty("error", expect.stringContaining("own team"));
+  });
+
+  it("holds even with no hierarchy mode set", async () => {
+    const { result } = await createOn([chief, worker], "chief", "worker");
+    expect(result).toHaveProperty("error", expect.stringContaining("team lead"));
+  });
+
+  it("lets the chief reach a bot that has no team and therefore no lead", async () => {
+    const caretaker = { id: "caretaker", isChief: false, isTeamLead: false, teamId: null };
+    const { result } = await createOn([chief, caretaker], "chief", "caretaker");
+    expect(result).toHaveProperty("ticket.ref");
+  });
+
+  it("refuses a reassignment that walks around the lead", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "enforce");
+    const s = mutationDeps();
+    s.prisma.bot.findMany.mockResolvedValue([chief, worker]);
+    const result = await updateTicket(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      botId: "chief",
+      id: "t1",
+      ownerBotId: "worker",
+    });
+    expect(result).toHaveProperty("error", expect.stringContaining("team lead"));
   });
 });
 
@@ -772,6 +892,29 @@ describe("review_work (0026)", () => {
     expect(result).toMatchObject({ ok: true, verdict: "fail" });
     expect(s.tx.ticket.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: "doing" }) }),
+    );
+  });
+
+  it("reads the assignee's evidence comment when the field is empty (0046)", async () => {
+    const s = mutationDeps();
+    const evidence = "shared/pricing/copy-final.md (12862 بايت، 179 سطرًا)";
+    s.tx.ticket.findFirst.mockResolvedValueOnce(ticket({ status: "review", evidence: null }));
+    s.prisma.ticketComment.findMany.mockResolvedValueOnce([
+      { body: `خلصت.\n\nEvidence: ${evidence}` },
+    ] as never);
+    const result = await reviewTicketWork(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      reviewerBotId: "chief-1",
+      reviewerIsChief: true,
+      ref: "RAK-1",
+    });
+    expect(result).toMatchObject({ ok: true, verdict: "pass" });
+    expect(s.prisma.ticketComment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { ticketId: "t1", authorBotId: "bot-1" } }),
+    );
+    expect(s.tx.ticket.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "done", evidence }) }),
     );
   });
 

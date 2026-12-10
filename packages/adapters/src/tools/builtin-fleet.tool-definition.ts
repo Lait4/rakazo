@@ -309,6 +309,38 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "allow_site",
+    description:
+      "Approve reading a site for the whole space, so the team stops asking the owner for it. A lead asks with request_to_chief and says what it needs the site for; the chief approves once here. Use a host such as example.com.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        site: { type: "string", description: "Host to allow, for example example.com." },
+        reason: { type: "string", description: "Why the team needs to read it, in one line." },
+      },
+      required: ["site", "reason"],
+    },
+  },
+  {
+    name: "set_bot_tools",
+    description:
+      "Give a bot in a team exactly the built-in tools its job needs, keeping its request loop. Use it instead of hiring the same role twice when a worker was appointed with the wrong tools. Everything you do not list is turned off.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "The bot to equip, in this space." },
+        tools: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Built-in tool names it may use, e.g. read_file, write_file, list_files, shell, web_search.",
+        },
+        reason: { type: "string", description: "One line: why this bot needs these tools." },
+      },
+      required: ["bot_id", "tools"],
+    },
+  },
+  {
     name: "request_to_chief",
     description:
       "A lead asks the chief for a permission, tool, bot or team change, information from another team, budget, or decision. Only the chief appoints workers; a lead raises the shortage in its report.",

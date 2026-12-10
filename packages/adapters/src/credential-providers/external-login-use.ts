@@ -105,6 +105,8 @@ export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
   "approve_hire",
   "create_team",
   "assign_bot_to_team",
+  "set_bot_tools",
+  "allow_site",
   "request_to_chief",
   "request_to_lead",
   "assign_work",

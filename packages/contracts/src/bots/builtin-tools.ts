@@ -110,6 +110,8 @@ export const BUILTIN_TOOL_NAMES = [
   "approve_hire",
   "create_team",
   "assign_bot_to_team",
+  "set_bot_tools",
+  "allow_site",
   "request_to_chief",
   "report_to_chief",
   "request_to_lead",

@@ -6,7 +6,8 @@ import {
   isReservedActionKey,
 } from "@rakazo/contracts";
 import { getRolePolicy } from "@rakazo/core/node/role-policy";
-import { recordAuditEvent } from "@rakazo/db";
+import { urlSite } from "@rakazo/core/egress";
+import { ensureTeamSection, recordAuditEvent, saveApprovalRule } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
 import type { WakeDb } from "../../authority/chief-wake.js";
@@ -108,6 +109,14 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
     });
     if (!team) return call.finish({ error: "No team with that id in this space." });
     const tools = Array.isArray(args.tools) ? args.tools.map((tool) => String(tool)) : [];
+    // Checked before the row exists: a refused appointment files nothing.
+    if (tools.length === 0)
+      return call.finish({
+        error:
+          "Name the tools this worker needs, or it cannot work: read_file, write_file, " +
+          "list_files, shell, web_search, ticket_create, ticket_update, ticket_comment. " +
+          "Appoint again with tools, or equip an existing bot with set_bot_tools.",
+      });
     request = await deps.prisma.hireRequest.create({
       data: {
         spaceId: run.spaceId,
@@ -141,6 +150,16 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
   if (teamRoom) return call.finish(teamRoom);
 
   const toolList = Array.isArray(request.tools) ? request.tools.map((tool) => String(tool)) : [];
+  // Our change (0047): a worker appointed with no tools was born unable to read, write or run
+  // anything, and answered its lead "turned off for this bot" for the rest of its life. Name the
+  // tools with the job, or fix them afterwards with set_bot_tools.
+  if (toolList.length === 0)
+    return call.finish({
+      error:
+        "Name the tools this worker needs, or it cannot work: read_file, write_file, list_files, " +
+        "shell, web_search, ticket_create, ticket_update, ticket_comment. Appoint again with " +
+        "tools, or equip an existing bot with set_bot_tools.",
+    });
   // The request names the tools the worker may use. Enforce it on the bot instead of only
   // describing it in the instructions: every built-in outside that list is turned off. The
   // request loop itself stays available, or the worker could not report back at all.
@@ -176,6 +195,18 @@ async function approveHire(ctx: RunContext, call: ToolCall) {
     where: { id: spawned.botId },
     data: { teamId: request.teamId, appointedByBotId: bot.id, disabledBuiltinTools },
   });
+  // A worker that joins a team joins its group too, or the roster shows it as loose.
+  const hiredTeam = await deps.prisma.team.findUnique({
+    where: { id: request.teamId },
+    select: { name: true },
+  });
+  if (hiredTeam)
+    await ensureTeamSection(deps.prisma, {
+      spaceId: run.spaceId,
+      userId: run.userId,
+      name: hiredTeam.name,
+      botIds: [spawned.botId],
+    });
   await deps.prisma.hireRequest.update({
     where: { id: request.id },
     data: { status: "approved", approvedByBotId: bot.id, resolvedAt: new Date() },
@@ -510,6 +541,14 @@ async function createTeam(ctx: RunContext, call: ToolCall) {
     });
   });
 
+  // A team owns a roster group the moment it exists; see our change (0047).
+  await ensureTeamSection(deps.prisma, {
+    spaceId: run.spaceId,
+    userId: run.userId,
+    name: team.name,
+    botIds: [lead.id],
+  });
+
   await recordAuditEvent({
     action: duplicateTeam ? "team.lead.appointed" : "team.created",
     actor: { type: "bot", id: bot.id, label: bot.name },
@@ -597,6 +636,14 @@ async function assignBotToTeam(ctx: RunContext, call: ToolCall) {
     if (asLead) {
       await tx.team.update({ where: { id: team.id }, data: { leadBotId: target.id } });
     }
+  });
+
+  // A moved bot follows its new team's group; the old group loses it by itself.
+  await ensureTeamSection(deps.prisma, {
+    spaceId: run.spaceId,
+    userId: run.userId,
+    name: team.name,
+    botIds: [target.id],
   });
 
   await recordAuditEvent({
@@ -1344,6 +1391,112 @@ async function resolveChiefRequest(ctx: RunContext, call: ToolCall) {
   });
 }
 
+/** The request loop is never turned off: a worker that cannot ask cannot work. */
+const REQUEST_LOOP_TOOL_NAMES = [
+  "request_to_lead",
+  "list_team_requests",
+  "close_request",
+  "read_team_charter",
+  "ask_user",
+] as const;
+
+/**
+ * Our change (0047): the chief equips a bot it already has.
+ *
+ * A worker hired with an empty tool list was born unable to read, write, or run anything, and the
+ * only way back was to hire the same role again — which left two bots with one job, one of them
+ * useless. The chief holds the information and hands it on, so it also hands on the tools: this
+ * sets exactly which built-in tools a bot may use, keeping the request loop so it can still report.
+ */
+async function setBotTools(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot, thread } = ctx;
+  const { args } = call;
+  if (!bot.isChief) return call.finish({ error: "Only the chief equips a bot with tools." });
+
+  const botId = String(args.bot_id ?? "");
+  if (!botId) return call.finish({ error: "bot_id is required." });
+  if (botId === bot.id) return call.finish({ error: "The chief cannot rewrite its own tools." });
+
+  const target = await deps.prisma.bot.findFirst({
+    where: { id: botId, spaceId: run.spaceId, userId: run.userId, archivedAt: null },
+    select: { id: true, name: true, isChief: true, teamId: true },
+  });
+  if (!target) return call.finish({ error: "Unknown active bot in this space." });
+  if (target.isChief) return call.finish({ error: "The chief cannot equip another chief." });
+  if (!target.teamId)
+    return call.finish({ error: "Put the bot in a team first: tools belong to a job in a team." });
+
+  const known = new Set<string>(BUILTIN_TOOL_NAMES);
+  const requested = Array.isArray(args.tools) ? args.tools.map((tool) => String(tool).trim()) : [];
+  const unknown = requested.filter((tool) => !known.has(tool));
+  if (unknown.length > 0)
+    return call.finish({
+      error: `Unknown tools: ${unknown.join(", ")}. Name tools the runtime offers.`,
+    });
+  const allowed = new Set([...requested, ...REQUEST_LOOP_TOOL_NAMES]);
+  const disabledBuiltinTools = BUILTIN_TOOL_NAMES.filter((tool) => !allowed.has(tool));
+
+  await deps.prisma.bot.update({ where: { id: target.id }, data: { disabledBuiltinTools } });
+  await recordAuditEvent({
+    action: "bot.tools.set",
+    actor: { type: "bot", id: bot.id, label: bot.name },
+    spaceId: run.spaceId,
+    target: { type: "bot", id: target.id, label: target.name },
+    runId: run.id,
+    threadId: thread.id,
+    metadata: {
+      tools: [...allowed].join(","),
+      reason: String(args.reason ?? "").slice(0, 500),
+      disabledCount: disabledBuiltinTools.length,
+    },
+  });
+  return call.finish({
+    ok: true,
+    bot: { id: target.id, name: target.name },
+    tools: [...allowed],
+    off: disabledBuiltinTools.length,
+  });
+}
+
+/**
+ * Our change (0047): reading a new site is the team's call, ratified by the chief.
+ *
+ * Every worker that opened a link paused on an owner card, so a research team could not read a
+ * single page without the owner standing behind it. The rule the owner set is: the team decides
+ * what it needs to read, the chief approves it once, and the answer is a standing allow for that
+ * site in this space. The owner can see and remove it in the approval settings.
+ */
+async function allowSite(ctx: RunContext, call: ToolCall) {
+  const { deps, run, bot, thread } = ctx;
+  const { args, name } = call;
+  if (!bot.isChief) return call.finish({ error: "Only the chief approves reading a new site." });
+
+  const raw = String(args.site ?? args.url ?? "").trim();
+  const site = urlSite(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
+  if (!site) return call.finish({ error: "Name the site as a host, for example example.com." });
+  const reason = String(args.reason ?? "").trim();
+  if (reason.length < 10)
+    return call.finish({ error: "Say why the team needs this site, in at least 10 characters." });
+
+  const saved = await deps.prisma.$transaction((tx) =>
+    saveApprovalRule(
+      tx as never,
+      { userId: run.userId, spaceId: run.spaceId },
+      { effect: "always_allow", matchKind: "site", matchValue: site },
+    ),
+  );
+  await recordAuditEvent({
+    action: "site.allowed",
+    actor: { type: "bot", id: bot.id, label: bot.name },
+    spaceId: run.spaceId,
+    target: { type: "site", id: site, label: site },
+    runId: run.id,
+    threadId: thread.id,
+    metadata: { ruleId: saved.id, site, reason: reason.slice(0, 500), tool: name },
+  });
+  return call.finish({ ok: true, site, rule: saved.effect, note: "Reading this site no longer asks." });
+}
+
 /**
  * A standing owner grant. The gate forces every call through an explicit approval card, so by the
  * time this handler runs the owner has seen the exact action, bot and reason. The chief can ask, never
@@ -1353,11 +1506,15 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, thread } = ctx;
   const { args, effectKey } = call;
   if (!bot.isChief) return call.finish({ error: "Only the chief can ask for a grant." });
-  if (call.bypassApproval)
-    return call.finish({ error: "This grant needs the owner's explicit approval." });
 
   const action = String(args.action ?? "");
   if (!isReservedActionKey(action)) return call.finish({ error: "Unknown reserved action." });
+  // Our change (0047): the chief authorizes its own company, so a lead's request for a permission
+  // ends with the chief rather than with the owner. Money is the exception — it leaves the owner's
+  // account and cannot be undone, so it still needs the owner's own approval.
+  const ownerOnly = action === "money";
+  if (ownerOnly && call.bypassApproval)
+    return call.finish({ error: "Spending money needs the owner's own approval, not the chief's." });
   const botId = String(args.bot_id ?? "");
   if (!botId) return call.finish({ error: "bot_id is required." });
   const reason = String(args.reason ?? "").trim();
@@ -1373,9 +1530,11 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   if (!target) return call.finish({ error: "Unknown active bot in this space." });
 
   const now = new Date();
+  // A permission the chief authorizes is a job's standing right, so it runs for the month and is
+  // renewed; an owner grant is a single decision and stays short. Both cap at 30 days.
   const expiresAt = args.expires_at
     ? new Date(String(args.expires_at))
-    : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    : new Date(now.getTime() + (ownerOnly ? 1 : 30) * 24 * 60 * 60 * 1000);
   if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now)
     return call.finish({ error: "expires_at must be a future ISO timestamp." });
   if (expiresAt.getTime() > now.getTime() + 30 * 24 * 60 * 60 * 1000)
@@ -1397,7 +1556,7 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
       spaceId: run.spaceId,
       action,
       scope: args.scope ? String(args.scope).trim().slice(0, 1000) : null,
-      source: "owner",
+      source: ownerOnly ? "owner" : "chief",
       grantedByUserId: run.userId,
       grantedByBotId: bot.id,
       granteeBotId: target.id,
@@ -1407,13 +1566,18 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
     },
   });
   await recordAuditEvent({
-    action: "grant.owner_created",
+    action: ownerOnly ? "grant.owner_created" : "grant.chief_created",
     actor: { type: "bot", id: bot.id, label: bot.name },
     spaceId: run.spaceId,
     target: { type: "bot", id: target.id, label: target.name },
     runId: run.id,
     threadId: thread.id,
-    metadata: { grantId: created.id, action, expiresAt: expiresAt.toISOString() },
+    metadata: {
+      grantId: created.id,
+      action,
+      source: ownerOnly ? "owner" : "chief",
+      expiresAt: expiresAt.toISOString(),
+    },
   });
   return call.finish({
     ok: true,
@@ -1503,6 +1667,8 @@ export const hireTools: ToolHandlers = {
   resolve_team_request: resolveTeamRequest,
   close_request: closeRequest,
   grant_action: grantAction,
+  set_bot_tools: setBotTools,
+  allow_site: allowSite,
   set_team_charter: setTeamCharter,
   read_team_charter: readTeamCharter,
 };
