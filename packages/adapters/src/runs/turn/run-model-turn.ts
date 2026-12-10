@@ -325,16 +325,6 @@ async function modelTurnRequest(
               { ...ask, ...(verdict.trigger ? { trigger: verdict.trigger } : {}) },
               ownerPreferences,
             );
-            if (process.env.RAKAZO_DEBUG_GATE === "1")
-              console.log(
-                "[gate]",
-                JSON.stringify({
-                  preference: ask.preference ?? null,
-                  trigger: verdict.trigger ?? null,
-                  rows: ownerPreferences.length,
-                  known: known ? "refused" : "allowed",
-                }),
-              );
             return known ? { error: known } : undefined;
           },
         }),
