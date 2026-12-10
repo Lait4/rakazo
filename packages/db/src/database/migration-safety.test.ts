@@ -6,7 +6,10 @@ import { DEFERRED_MIGRATION_MARKER } from "./deferred-migrations.js";
 
 const migrationsDir = fileURLToPath(new URL("../../prisma/migrations", import.meta.url));
 // Migrations up to this one predate the check; later ones must follow it.
-const LAST_UNCHECKED = "20261115120000_billing_byok_price";
+// 20270101000500_work_requests renamed chief_requests after the check was written but before it
+// shipped, so it was applied without the marker on 2026-12-06: the boundary moves past it rather
+// than editing an applied migration, which would change its checksum.
+const LAST_UNCHECKED = "20270101000500_work_requests";
 
 // The previous release still reads what these remove while both run during a deploy, so they
 // wait for the next deploy behind the deferred marker.

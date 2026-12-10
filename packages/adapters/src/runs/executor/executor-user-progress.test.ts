@@ -1448,13 +1448,15 @@ describe("text written before a question", () => {
     expect(pauseRunForInput).toHaveBeenCalledWith(
       expect.objectContaining({
         blocks: [
-          {
+          // The card carries its own closing time; what must not appear is a detail it never had.
+          expect.objectContaining({
             kind: "ask",
             text: "Which order?",
             detail: undefined,
             status: "pending",
             actions: [{ id: "choice-1", label: "Art first" }],
-          },
+            expiresAt: expect.any(String),
+          }),
         ],
       }),
     );
