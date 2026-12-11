@@ -650,12 +650,19 @@ export async function gateToolCall(
     site: fetchSite,
     rules: await ctx.trust.loadApprovalRules(),
   });
+  // Our change (0047): the chief's own management and a lead's own cadence are the company running
+  // itself. The approval list defaults them to "ask", which no exemption downstream could undo, so
+  // the decision itself is allowed here. A rule that blocks the tool still blocks it.
+  const actsDirectly =
+    chiefActsDirectly(ctx.bot, approvalName) || leadSetsOwnCadence(ctx.bot, approvalName);
   const approvalResolved =
-    unidentifiedAction && resolvedRules.decision === "allow"
-      ? { ...resolvedRules, decision: "ask" as const }
-      : ignoresAllowRules && resolvedRules.source === "always_allow"
-        ? { ...resolvedRules, source: "default" as const }
-        : resolvedRules;
+    actsDirectly && resolvedRules.decision === "ask"
+      ? { ...resolvedRules, decision: "allow" as const, source: "default" as const }
+      : unidentifiedAction && resolvedRules.decision === "allow"
+        ? { ...resolvedRules, decision: "ask" as const }
+        : ignoresAllowRules && resolvedRules.source === "always_allow"
+          ? { ...resolvedRules, source: "default" as const }
+          : resolvedRules;
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
