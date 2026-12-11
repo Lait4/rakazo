@@ -171,6 +171,22 @@ function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean
 }
 
 /**
+ * Our change (0047): a lead sets its own team's cadence. The daily distribution of work belongs
+ * to the lead's job, and holding it for a card left whole teams asleep. A routine written after
+ * outside text, or one that names a new site or an event trigger, still asks.
+ */
+function leadSetsOwnCadence(
+  bot: { isChief: boolean; isTeamLead?: boolean },
+  toolName: string,
+): boolean {
+  return (
+    !bot.isChief &&
+    bot.isTeamLead === true &&
+    (toolName === "schedule_create" || toolName === "schedule_list")
+  );
+}
+
+/**
  * A grant may be limited to a target (bot id, site, file, ticket). The call must carry that
  * target; a grant for one site is not a grant for every site. Scope is free text, so the check
  * is deliberately coarse and fails closed: a call that names none of the scope's words is refused.
@@ -587,14 +603,17 @@ export async function gateToolCall(
       approvalToolNames.some(
         (toolName) =>
           (toolRequiresApproval(toolName, viaConnector, declaredReadOnlyFor(toolName)) &&
-            !chiefActsDirectly(ctx.bot, toolName)) ||
+            !chiefActsDirectly(ctx.bot, toolName) &&
+            !leadSetsOwnCadence(ctx.bot, toolName)) ||
           (!viaConnector && outsideRunToolRequiresApproval(run.trigger, toolName)),
       ));
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
   const mandatoryInAnyRun =
-    paying || unattendedWatch || (!chiefActsDirectly(ctx.bot, name) && explicitApproval);
+    paying ||
+    unattendedWatch ||
+    (!chiefActsDirectly(ctx.bot, name) && !leadSetsOwnCadence(ctx.bot, name) && explicitApproval);
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
