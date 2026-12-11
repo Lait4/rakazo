@@ -595,7 +595,9 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     unattendedWatch ||
-    explicitApproval ||
+    // Our change (0047): the chief's own management and a lead's own cadence are named here as
+    // consequential; they act on the company, not on the owner's money or name.
+    (explicitApproval && !chiefActsDirectly(ctx.bot, name) && !leadSetsOwnCadence(ctx.bot, name)) ||
     routineWrittenAfterOutside ||
     siteGate === "new" ||
     unidentifiedAction ||
