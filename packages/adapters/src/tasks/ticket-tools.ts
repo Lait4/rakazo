@@ -69,7 +69,8 @@ async function chainRefusal(
   input: { spaceId: string; botId?: string },
   assigneeBotId: string,
 ): Promise<string | null> {
-  if (!input.botId || input.botId === assigneeBotId) return null;
+  if (!input.botId) return null;
+  const assigningToSelf = input.botId === assigneeBotId;
   const rows = await deps.prisma.bot.findMany({
     where: {
       id: { in: [input.botId, assigneeBotId] },
@@ -81,6 +82,13 @@ async function chainRefusal(
   const actor = rows.find((row) => row.id === input.botId);
   const target = rows.find((row) => row.id === assigneeBotId);
   if (!actor || !target) return "Unknown bot.";
+  // Our change (0047): the chief opened its investigation ticket on itself, then reviewed its own
+  // work. A chief keeps no ticket: an obstacle goes to the lead who should investigate it.
+  if (assigningToSelf) {
+    if (actor.isChief)
+      return "The chief does not take assigned work. Open it on the lead who should investigate it.";
+    return null;
+  }
   if (actor.isChief) {
     if (target.isChief) return "The chief does not take assigned work.";
     if (target.isTeamLead || !target.teamId) return null;

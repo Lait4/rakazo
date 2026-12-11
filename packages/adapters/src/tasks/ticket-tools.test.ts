@@ -745,6 +745,37 @@ describe("assigning a ticket follows the chain (0046)", () => {
   });
 });
 
+describe("the chief keeps no assigned ticket (0047)", () => {
+  const chief = { id: "chief", isChief: true, isTeamLead: false, teamId: null };
+  const lead = { id: "lead", isChief: false, isTeamLead: true, teamId: "team-1" };
+
+  it("refuses the chief opening the investigation on itself", async () => {
+    const s = mutationDeps();
+    s.prisma.bot.findMany.mockResolvedValue([chief]);
+    const result = await createTicket(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      botId: "chief",
+      ownerBotId: "chief",
+      title: "Investigate the obstacle",
+    });
+    expect(result).toHaveProperty("error", expect.stringContaining("does not take assigned work"));
+  });
+
+  it("lets a lead keep a ticket it opened on itself", async () => {
+    const s = mutationDeps();
+    s.prisma.bot.findMany.mockResolvedValue([lead]);
+    const result = await createTicket(s.deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      botId: "lead",
+      ownerBotId: "lead",
+      title: "My own checklist",
+    });
+    expect(result).toHaveProperty("ticket.ref");
+  });
+});
+
 describe("evidence contract", () => {
   it("refuses done without evidence when enforced", async () => {
     vi.stubEnv("RAKAZO_EVIDENCE_MODE", "enforce");
