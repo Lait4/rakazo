@@ -591,8 +591,15 @@ export async function gateToolCall(
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
   const paying = Boolean(purchase) || Boolean(cardUse) || Boolean(loginUse);
+  // Our change (0047): the chief's own management and a lead's own cadence are the company running
+  // itself, so a hold the request set for an unattended run does not reach them while the run is
+  // clean; text the run read from outside still holds them.
+  const actsDirectly =
+    chiefActsDirectly(ctx.bot, approvalName) || leadSetsOwnCadence(ctx.bot, approvalName);
+  const heldByRequest =
+    request.heldForApproval && !(actsDirectly && !(await isRunTainted(ctx)));
   const requiresApprovalByDefault =
-    request.heldForApproval ||
+    heldByRequest ||
     paying ||
     unattendedWatch ||
     // Our change (0047): the chief's own management and a lead's own cadence are named here as
@@ -653,10 +660,9 @@ export async function gateToolCall(
   // Our change (0047): the chief's own management and a lead's own cadence are the company running
   // itself. The approval list defaults them to "ask", which no exemption downstream could undo, so
   // the decision itself is allowed here. A rule that blocks the tool still blocks it.
-  const actsDirectly =
-    chiefActsDirectly(ctx.bot, approvalName) || leadSetsOwnCadence(ctx.bot, approvalName);
+  // The owner's own "always ask" rule outranks the company's own housekeeping.
   const approvalResolved =
-    actsDirectly && resolvedRules.decision === "ask"
+    actsDirectly && resolvedRules.decision === "ask" && resolvedRules.source !== "require_approval"
       ? { ...resolvedRules, decision: "allow" as const, source: "default" as const }
       : unidentifiedAction && resolvedRules.decision === "allow"
         ? { ...resolvedRules, decision: "ask" as const }
@@ -680,13 +686,16 @@ export async function gateToolCall(
           }
         : null
       : resolveAutoReviewChecker();
+  // Our change (0047): backups alone are not a reviewer. Without a primary there is nothing to
+  // ask, and pretending otherwise let a consequential call run with no card and no review.
   const checkerConfigured =
     reviewable &&
     (Boolean(injectedReview) ||
-      memberChecker ||
-      Boolean(reviewSettings?.backups.length) ||
-      (checker
-        ? isAutoReviewCheckerConfigured({ checker }) ||
+      (checker !== null &&
+        checker !== undefined &&
+        (memberChecker ||
+          Boolean(reviewSettings?.backups.length) ||
+          isAutoReviewCheckerConfigured({ checker }) ||
           Boolean(
             await findConnectedModelCredential(
               deps.prisma,
@@ -694,8 +703,7 @@ export async function gateToolCall(
               { userId: run.userId, spaceId: run.spaceId },
               checker.provider,
             ),
-          )
-        : false));
+          ))));
   const plan = USER_COMPUTER_TOOLS.has(name)
     ? await userComputerGate(ctx, approvalResolved.decision === "deny", name, args, mode)
     : planActionGate({

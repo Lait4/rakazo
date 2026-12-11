@@ -565,17 +565,25 @@ describe("ticket mutations", () => {
       }),
     );
   });
-  it("does not wake a bot creating or assigning a ticket to itself", async () => {
+  it("does not wake a bot creating a ticket on itself", async () => {
     const s = mutationDeps();
     await createTicket(s.deps, { spaceId: "ws", userId: "user-1", botId: "bot-1", title: "Ship" });
-    await updateTicket(s.deps, {
+    expect(s.changes.mock.calls.map(([value]) => value.wakeAssignee)).toEqual([false]);
+  });
+  // Our change (0047): a bot taking another bot's ticket is a move between bots, so it goes
+  // through the lead even when the caller names itself as the owner.
+  it("refuses a bot taking a ticket that belongs to another bot", async () => {
+    const s = mutationDeps();
+    await createTicket(s.deps, { spaceId: "ws", userId: "user-1", botId: "bot-1", title: "Ship" });
+    const taken = await updateTicket(s.deps, {
       spaceId: "ws",
       userId: "user-1",
       id: "t1",
       ownerBotId: "bot-2",
       botId: "bot-2",
     });
-    expect(s.changes.mock.calls.map(([value]) => value.wakeAssignee)).toEqual([false, false]);
+    expect(taken).toHaveProperty("error", "Only a team lead or the chief moves a ticket between bots.");
+    expect(s.changes.mock.calls.map(([value]) => value.wakeAssignee)).toEqual([false]);
   });
   it("comments without waking the owner", async () => {
     const s = mutationDeps();

@@ -591,6 +591,7 @@ async function assignBotToTeam(ctx: RunContext, call: ToolCall) {
         isChief: true,
         isTeamLead: true,
         teamId: true,
+        disabledBuiltinTools: true,
         team: { select: { name: true } },
       },
     }),
@@ -629,9 +630,23 @@ async function assignBotToTeam(ctx: RunContext, call: ToolCall) {
       // The old lead stays on the team as a member; nothing is deleted.
       await tx.bot.update({ where: { id: team.leadBotId }, data: { isTeamLead: false } });
     }
+    // Our change (0047): the cadence belongs to the lead's job. A bot that stops leading loses it
+    // in the same write, so a demoted ex-lead cannot schedule its former team.
+    const demoted = asLead ? null : target.disabledBuiltinTools;
     await tx.bot.update({
       where: { id: target.id },
-      data: { teamId: team.id, isTeamLead: asLead, appointedByBotId: bot.id },
+      data: {
+        teamId: team.id,
+        isTeamLead: asLead,
+        appointedByBotId: bot.id,
+        ...(demoted
+          ? {
+              disabledBuiltinTools: BUILTIN_TOOL_NAMES.filter(
+                (tool) => demoted.includes(tool) || cadenceTools.has(tool),
+              ),
+            }
+          : {}),
+      },
     });
     if (asLead) {
       await tx.team.update({ where: { id: team.id }, data: { leadBotId: target.id } });
@@ -1031,7 +1046,14 @@ async function assignWork(ctx: RunContext, call: ToolCall) {
   if (!targetId) return call.finish({ error: "bot_id is required." });
   const target = await deps.prisma.bot.findFirst({
     where: { id: targetId, spaceId: run.spaceId, archivedAt: null },
-    select: { id: true, name: true, isChief: true, isTeamLead: true, teamId: true },
+    select: {
+      id: true,
+      name: true,
+      isChief: true,
+      isTeamLead: true,
+      teamId: true,
+      disabledBuiltinTools: true,
+    },
   });
   if (!target) return call.finish({ error: "Unknown bot in this space." });
   if (target.isChief) return call.finish({ error: "The chief does not take assigned work." });
@@ -1402,6 +1424,7 @@ const LEAD_CADENCE_TOOL_NAMES = [
   "schedule_list",
   "create_child_routine",
 ] as const;
+const cadenceTools: ReadonlySet<string> = new Set(LEAD_CADENCE_TOOL_NAMES);
 
 const REQUEST_LOOP_TOOL_NAMES = [
   "request_to_lead",
@@ -1430,7 +1453,7 @@ async function setBotTools(ctx: RunContext, call: ToolCall) {
 
   const target = await deps.prisma.bot.findFirst({
     where: { id: botId, spaceId: run.spaceId, userId: run.userId, archivedAt: null },
-    select: { id: true, name: true, isChief: true, teamId: true },
+    select: { id: true, name: true, isChief: true, isTeamLead: true, teamId: true },
   });
   if (!target) return call.finish({ error: "Unknown active bot in this space." });
   if (target.isChief) return call.finish({ error: "The chief cannot equip another chief." });
@@ -1528,7 +1551,9 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   // ends with the chief rather than with the owner. Money is the exception — it leaves the owner's
   // account and cannot be undone, so it still needs the owner's own approval.
   const ownerOnly = action === "money";
-  if (ownerOnly && call.bypassApproval)
+  // Our change (0047): money is the owner's. An exemption that lets the chief act without a card
+  // must not reach it, so the check reads the approval the call came in on, not only the reviewer's.
+  if (ownerOnly && call.nextApprovedTool !== "grant_action")
     return call.finish({ error: "Spending money needs the owner's own approval, not the chief's." });
   const botId = String(args.bot_id ?? "");
   if (!botId) return call.finish({ error: "bot_id is required." });

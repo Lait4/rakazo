@@ -68,6 +68,7 @@ async function chainRefusal(
   deps: TicketToolDeps,
   input: { spaceId: string; botId?: string },
   assigneeBotId: string,
+  currentAssigneeBotId?: string | null,
 ): Promise<string | null> {
   if (!input.botId) return null;
   const assigningToSelf = input.botId === assigneeBotId;
@@ -87,7 +88,14 @@ async function chainRefusal(
   if (assigningToSelf) {
     if (actor.isChief)
       return "The chief does not take assigned work. Open it on the lead who should investigate it.";
-    return null;
+    // Our change (0047): opening work on yourself is a note, but taking a ticket that belongs to
+    // someone else is a move between bots and goes through the lead.
+    const free =
+      currentAssigneeBotId === undefined ||
+      currentAssigneeBotId === null ||
+      currentAssigneeBotId === actor.id;
+    if (free) return null;
+    return "Only a team lead or the chief moves a ticket between bots.";
   }
   if (actor.isChief) {
     if (target.isChief) return "The chief does not take assigned work.";
@@ -523,7 +531,16 @@ export async function updateTicket(
   if (data.assigneeBotId && !(await ownBotInSpace(deps, input, data.assigneeBotId)))
     return { error: "Unknown bot." };
   if (data.assigneeBotId) {
-    const chainError = await chainRefusal(deps, input, data.assigneeBotId);
+    const takingOver = await deps.prisma.ticket.findFirst({
+      where: { id: data.id, spaceId: input.spaceId },
+      select: { assigneeBotId: true },
+    });
+    const chainError = await chainRefusal(
+      deps,
+      input,
+      data.assigneeBotId,
+      takingOver?.assigneeBotId,
+    );
     if (chainError) return { error: chainError };
   }
   const board = await ensureBoard(deps.prisma, input.spaceId);

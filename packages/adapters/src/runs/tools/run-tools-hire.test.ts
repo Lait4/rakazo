@@ -776,6 +776,7 @@ describe("grant_action (0030)", () => {
     options: {
       isChief?: boolean;
       bypassApproval?: boolean;
+      approved?: boolean;
       target?: Record<string, unknown> | null;
       duplicate?: Record<string, unknown> | null;
     } = {},
@@ -815,6 +816,7 @@ describe("grant_action (0030)", () => {
           args,
           effectKey: "effect-1",
           bypassApproval: options.bypassApproval ?? false,
+          nextApprovedTool: options.approved ? "grant_action" : undefined,
           finish: async (result: unknown) => result,
           persistEffectResult: async () => true,
         } as never,
@@ -829,7 +831,7 @@ describe("grant_action (0030)", () => {
   };
 
   it("records an owner grant after explicit approval", async () => {
-    const { call, create } = grantCtx();
+    const { call, create } = grantCtx({ approved: true });
     await expect(call(valid)).resolves.toEqual({
       ok: true,
       grantId: "grant-new",

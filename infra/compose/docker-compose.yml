@@ -50,7 +50,8 @@ x-app-environment: &app-environment # Runtime
   RAKAZO_AUDIT_ANCHOR_KEY:
   RAKAZO_ESCALATION_TOKEN:
   RAKAZO_ESCALATION_URL:
-  RAKAZO_EVIDENCE_MODE:
+  # The board's own rule: no ticket closes without a reviewer's pass on its evidence.
+  RAKAZO_EVIDENCE_MODE: ${RAKAZO_EVIDENCE_MODE:-enforce}
   # The chain is the product's rule: the chief addresses leads, leads address their teams.
   RAKAZO_HIERARCHY_MODE: ${RAKAZO_HIERARCHY_MODE:-enforce}
   # A fresh install must be able to grow: the chief creates teams and appoints workers.

@@ -193,6 +193,12 @@ export const taskTools: ToolHandlers = {
         id: String(args.id ?? ""),
         title: args.title !== undefined ? String(args.title) : undefined,
         description: args.description !== undefined ? String(args.description) : undefined,
+        evidence:
+          args.evidence === null
+            ? null
+            : args.evidence !== undefined
+              ? String(args.evidence)
+              : undefined,
         priority: args.priority !== undefined ? String(args.priority) : undefined,
         status: args.status !== undefined ? String(args.status) : undefined,
         archived: typeof args.archived === "boolean" ? args.archived : undefined,

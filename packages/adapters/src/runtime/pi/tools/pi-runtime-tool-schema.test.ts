@@ -330,6 +330,7 @@ describe("jsonSchemaParameters", () => {
     ["ticket_create", "description", TICKET_DESCRIPTION_MAX_LENGTH, { title: "Ship" }],
     ["ticket_update", "title", TICKET_TITLE_MAX_LENGTH, { id: "t1" }],
     ["ticket_update", "description", TICKET_DESCRIPTION_MAX_LENGTH, { id: "t1" }],
+    ["ticket_update", "evidence", TICKET_DESCRIPTION_MAX_LENGTH, { id: "t1" }],
     ["ticket_comment", "body", TICKET_COMMENT_MAX_LENGTH, { id: "t1", body: "Ready" }],
     ["scratchpad_add", "title", SCRATCHPAD_TITLE_MAX_LENGTH, { title: "Ship" }],
     ["scratchpad_add", "notes", SCRATCHPAD_NOTES_MAX_LENGTH, { title: "Ship" }],

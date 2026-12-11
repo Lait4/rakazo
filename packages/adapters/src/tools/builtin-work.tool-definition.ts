@@ -338,6 +338,12 @@ export const workTools: ConnectorTool[] = [
         id: { type: "string", description: "Ticket id." },
         title: { type: "string", maxLength: TICKET_TITLE_MAX_LENGTH },
         description: { type: "string", maxLength: TICKET_DESCRIPTION_MAX_LENGTH },
+        evidence: {
+          type: "string",
+          maxLength: TICKET_DESCRIPTION_MAX_LENGTH,
+          description:
+            "Proof the work was done: a link, file, or test result. The reviewer checks exactly this text.",
+        },
         priority: { type: "string", enum: TICKET_PRIORITIES },
         status: { type: "string", enum: TICKET_STATUSES },
         archived: {
