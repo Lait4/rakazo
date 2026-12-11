@@ -17,6 +17,21 @@ export const CHIEF_OFFICE = {
 
 export const CHIEF_DESCRIPTION = "ينظّم الشغل ويوزّعه ويفحصه، ويرفع للمالك تقريرًا واحدًا.";
 
+/**
+ * The Chief's first message. Written at bootstrap, not by a model: a new Chief has no model and
+ * no permissions yet, so nothing else could speak first. It asks for what only the owner knows
+ * and says plainly that silence stays unknown rather than being guessed.
+ */
+export const CHIEF_GREETING =
+  "أهلاً. أنا الرئيس، وهذه أول رسالة مني.\n\n" +
+  "قبل أي عمل أحتاج أعرفك. اكتب ما تعرفه عن نفسك بأي طول تريده:\n\n" +
+  "• من أنت، وما عملك.\n" +
+  "• ما مشروعك أو مشكلتك الآن.\n" +
+  "• ما تملك: فريق، متجر، حسابات، ملفات، أدوات.\n" +
+  "• ما قيودك: وقت، مال، صلاحية.\n" +
+  "• ما لا تقبل به.\n\n" +
+  "سطر واحد يكفي للبداية، ولو كتبت صفحة كاملة أقرأها كلها. وما لا تذكره يبقى «مجهول» عندي، ولن أخترعه من عندي.";
+
 export const CHIEF_OFFICE_CHARTER = [
   "فريق التنظيم يقترح الفرق ويصمّمها ويلقّنها، ولا يعتمدها ولا يوظّفها إنتاجيًا بنفسه.",
   "دورته: توليد ← نقد ← ترتيب ببطولة ← تطوير ودمج ← مختبر مستقل ← الرئيس يقبل أو يرفض بالدليل ← المالك يطلق.",

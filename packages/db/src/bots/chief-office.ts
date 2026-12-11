@@ -1,9 +1,12 @@
+import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "../generated/prisma/client.js";
+import { createThreadMessage } from "../threads/messages.js";
 import { createRepos } from "./bot-repository.js";
 import { ensureTeamSection } from "./team-section.js";
 import {
   CHIEF_CONSTITUTION,
   CHIEF_DESCRIPTION,
+  CHIEF_GREETING,
   CHIEF_OFFICE,
   CHIEF_OFFICE_CHARTER,
   ORG_TEAM_MEMBERS,
@@ -11,6 +14,35 @@ import {
 } from "./chief-constitution.js";
 
 export type ChiefOfficeRepos = Pick<ReturnType<typeof createRepos>, "createBot">;
+
+/**
+ * The Chief's first message, written once into its own thread before the owner says anything.
+ * Static text, not a run: a Chief born with the Space has no model and no permissions yet, so a
+ * real run could neither speak nor pay for itself. Idempotent: a thread that already holds any
+ * message is left alone, so a retry or a restart never greets the owner twice.
+ */
+export async function ensureChiefGreeting(
+  prisma: PrismaClient,
+  input: { chiefId: string },
+): Promise<{ created: boolean }> {
+  const thread = await prisma.thread.findUnique({
+    where: { botId: input.chiefId },
+    select: { id: true },
+  });
+  if (!thread) return { created: false };
+  const spoken = await prisma.message.findFirst({
+    where: { threadId: thread.id },
+    select: { id: true },
+  });
+  if (spoken) return { created: false };
+  await createThreadMessage(prisma, {
+    threadId: thread.id,
+    role: "bot",
+    botId: input.chiefId,
+    blocks: [{ kind: "text", text: CHIEF_GREETING }],
+  });
+  return { created: true };
+}
 
 export type ChiefOfficeResult = {
   /** False when the Space already had a Chief; nothing is written then. */
@@ -40,6 +72,10 @@ export async function ensureChiefOffice(
       where: { spaceId: input.spaceId, name: CHIEF_OFFICE.teamName, archivedAt: null },
       select: { id: true, leadBotId: true },
     });
+    // A Space created before the greeting existed gets it on its next bootstrap, once.
+    await ensureChiefGreeting(prisma, { chiefId: existingChief.id }).catch((error) =>
+      getLogger().error("space.chief_greeting_failed", error, { spaceId: input.spaceId }),
+    );
     return {
       created: false,
       chiefId: existingChief.id,
@@ -96,6 +132,11 @@ export async function ensureChiefOffice(
     prisma,
     { spaceId: input.spaceId, userId: input.userId, teamId: team.id, leadId: lead.id },
     { repos },
+  );
+
+  // The greeting comes after the whole office exists, so nothing it says can be missing yet.
+  await ensureChiefGreeting(prisma, { chiefId: chief.id }).catch((error) =>
+    getLogger().error("space.chief_greeting_failed", error, { spaceId: input.spaceId }),
   );
 
   return { created: true, chiefId: chief.id, teamId: team.id, leadId: lead.id };
