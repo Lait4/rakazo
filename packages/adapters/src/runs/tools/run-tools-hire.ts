@@ -1392,6 +1392,17 @@ async function resolveChiefRequest(ctx: RunContext, call: ToolCall) {
 }
 
 /** The request loop is never turned off: a worker that cannot ask cannot work. */
+/**
+ * Our change (0047): a team lead runs the team's cadence, so the tools that set its own daily
+ * distribution of work stay on however its job list was written. Without them a lead can only
+ * answer what arrives, and the members it never wakes look marginalised.
+ */
+const LEAD_CADENCE_TOOL_NAMES = [
+  "schedule_create",
+  "schedule_list",
+  "create_child_routine",
+] as const;
+
 const REQUEST_LOOP_TOOL_NAMES = [
   "request_to_lead",
   "list_team_requests",
@@ -1433,7 +1444,11 @@ async function setBotTools(ctx: RunContext, call: ToolCall) {
     return call.finish({
       error: `Unknown tools: ${unknown.join(", ")}. Name tools the runtime offers.`,
     });
-  const allowed = new Set([...requested, ...REQUEST_LOOP_TOOL_NAMES]);
+  const allowed = new Set([
+    ...requested,
+    ...REQUEST_LOOP_TOOL_NAMES,
+    ...(target.isTeamLead ? LEAD_CADENCE_TOOL_NAMES : []),
+  ]);
   const disabledBuiltinTools = BUILTIN_TOOL_NAMES.filter((tool) => !allowed.has(tool));
 
   await deps.prisma.bot.update({ where: { id: target.id }, data: { disabledBuiltinTools } });

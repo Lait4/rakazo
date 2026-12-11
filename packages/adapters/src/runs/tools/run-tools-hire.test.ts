@@ -1133,6 +1133,17 @@ describe("set_bot_tools (0047)", () => {
     expect(written.data.disabledBuiltinTools).not.toContain("request_to_lead");
   });
 
+  it("keeps the cadence tools of a team lead, whatever its job list says", async () => {
+    const lead = { id: "lead-1", name: "قائد", isChief: false, isTeamLead: true, teamId: "team-1" };
+    const { call, updateBot } = fakeEquipCtx({ target: lead });
+    await call({ bot_id: "lead-1", tools: ["read_file"], reason: "its team needs a daily loop" });
+    const written = (updateBot.mock.calls as unknown[][])[0]![0] as {
+      data: { disabledBuiltinTools: string[] };
+    };
+    expect(written.data.disabledBuiltinTools).not.toContain("schedule_create");
+    expect(written.data.disabledBuiltinTools).toContain("shell");
+  });
+
   it("refuses when the caller is not the chief", async () => {
     const { call, updateBot } = fakeEquipCtx({ chief: false, target: worker });
     const result = (await call({ bot_id: "worker-1", tools: ["shell"] })) as { error?: string };
