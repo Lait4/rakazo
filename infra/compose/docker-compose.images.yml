@@ -48,7 +48,8 @@ x-app-environment: &app-environment # Runtime
   MAX_ATTACHMENTS_PER_MESSAGE:
   WORKSPACE_SAVE_MAX_GB:
   RAKAZO_UPDATE_RESTART_SUPERVISOR:
-  TICKET_BOARD_ENABLED:
+  # The chief and its leads work on tickets; the board is part of that work, not an experiment.
+  TICKET_BOARD_ENABLED: ${TICKET_BOARD_ENABLED:-true}
   # The organization's own settings: the role ceiling, hiring, evidence, the ladder, the
   # owner's answer window and the team limits. Empty passes nothing, so a stock deploy is
   # unchanged; see docs/our-changes/0044-open-every-feature.md.
