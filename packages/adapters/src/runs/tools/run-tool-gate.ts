@@ -164,6 +164,7 @@ const CHIEF_DIRECT_TOOLS: ReadonlySet<string> = new Set([
   // A leader's standing loop is its own management: the daily distribution of work and the
   // weekly report are the organization's cadence, not a new power over the owner.
   "create_child_routine",
+  "schedule_list",
 ]);
 
 function chiefActsDirectly(bot: { isChief: boolean }, toolName: string): boolean {
