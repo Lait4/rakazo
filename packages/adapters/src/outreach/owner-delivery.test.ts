@@ -118,6 +118,47 @@ describe("deliverOwnerQuestion", () => {
     expect(await listDeliveryAttempts(prisma as unknown as PrismaClient, "out1")).toEqual([]);
   });
 
+  it("goes to the owner's own push endpoint and records the answer it got", async () => {
+    vi.stubEnv("RAKAZO_OWNER_PUSH_URL", "https://ntfy.example/owner-topic");
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const prisma = fakePrisma();
+    prisma.escalationDelivery.findMany = vi.fn(async (_args?: unknown) => [
+      {
+        channel: "app",
+        delivered: false,
+        error: "no answer",
+        createdAt: new Date(NOW.getTime() - 600_000),
+      },
+    ]);
+    const step = await deliverOwnerQuestion(asDeps(prisma), { outreachId: "out1", now: NOW });
+    expect(step).toMatchObject({ action: "send", channel: "push", delivered: true });
+    const created = lastArgs(prisma.escalationDelivery.create).data!;
+    expect(created.channel).toBe("push");
+    expect(created.httpStatus).toBe(200);
+    expect(created.delivered).toBe(true);
+  });
+
+  it("says not delivered when the push endpoint refuses, and keeps the question waiting", async () => {
+    vi.stubEnv("RAKAZO_OWNER_PUSH_URL", "https://ntfy.example/owner-topic");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 403 })),
+    );
+    const prisma = fakePrisma();
+    prisma.escalationDelivery.findMany = vi.fn(async (_args?: unknown) => [
+      {
+        channel: "app",
+        delivered: false,
+        error: "no answer",
+        createdAt: new Date(NOW.getTime() - 600_000),
+      },
+    ]);
+    const step = await deliverOwnerQuestion(asDeps(prisma), { outreachId: "out1", now: NOW });
+    expect(step).toMatchObject({ action: "send", channel: "push", delivered: false });
+    expect(lastArgs(prisma.escalationDelivery.create).data!.delivered).toBe(false);
+  });
+
   it("holds a question through the owner's night and writes no attempt", async () => {
     vi.stubEnv("RAKAZO_OWNER_TZ_OFFSET_MINUTES", "0");
     const prisma = fakePrisma();

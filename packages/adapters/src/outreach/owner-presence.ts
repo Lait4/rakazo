@@ -21,8 +21,25 @@ export function configuredOwnerChannels(
     // adapter is the relay, so a Telegram bot or a mail bridge plugs in without touching this file.
     channels.push("chat");
   }
-  if (env.RAKAZO_OWNER_PHONE?.trim() && escalationChannel(env)) channels.push("phone");
+  if (ownsPushUrl(env)) {
+    // A self-hosted push endpoint (ntfy or gotify) is a phone that exists without an account,
+    // which is the cheapest real second channel: no relay, no vendor, no credentials to paste.
+    channels.push("push");
+  }
+  if (env.RAKAZO_OWNER_PHONE?.trim() && (escalationChannel(env) || ownsPushUrl(env))) {
+    channels.push("phone");
+  }
   return channels;
+}
+
+/** The owner's own push endpoint: a plain HTTPS URL that takes a title and a body. */
+function ownsPushUrl(env: Record<string, string | undefined>): string | null {
+  const url = env.RAKAZO_OWNER_PUSH_URL?.trim();
+  return url && /^https:\/\//.test(url) ? url : null;
+}
+
+export function ownerPushUrl(env: Record<string, string | undefined> = process.env): string | null {
+  return ownsPushUrl(env);
 }
 
 export type OwnerPresenceReading = OwnerPresence & {

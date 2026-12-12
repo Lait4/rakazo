@@ -12,7 +12,7 @@
  */
 
 /** Where a message can go, most immediate first. `chat` is a person-to-person app, `phone` is SMS. */
-export const OWNER_CHANNEL_ORDER = ["app", "chat", "phone"] as const;
+export const OWNER_CHANNEL_ORDER = ["app", "chat", "push", "phone"] as const;
 export type OwnerChannelId = (typeof OWNER_CHANNEL_ORDER)[number];
 
 /** Six attempts: the first message plus five follow-ups. */

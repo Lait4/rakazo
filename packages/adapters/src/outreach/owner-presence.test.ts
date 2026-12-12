@@ -46,6 +46,22 @@ describe("configuredOwnerChannels", () => {
     ).toEqual(["app", "chat", "phone"]);
   });
 
+  it("counts a self-hosted push endpoint as a real second channel", () => {
+    expect(configuredOwnerChannels({ RAKAZO_OWNER_PUSH_URL: "https://ntfy.example/t" })).toEqual([
+      "app",
+      "push",
+    ]);
+    expect(configuredOwnerChannels({ RAKAZO_OWNER_PUSH_URL: "http://ntfy.example/t" })).toEqual([
+      "app",
+    ]);
+    expect(
+      configuredOwnerChannels({
+        RAKAZO_OWNER_PUSH_URL: "https://ntfy.example/t",
+        RAKAZO_OWNER_PHONE: "+100",
+      }),
+    ).toEqual(["app", "push", "phone"]);
+  });
+
   it("refuses a relay that is not https", () => {
     expect(configuredOwnerChannels({ RAKAZO_ESCALATION_URL: "http://relay.example/x" })).toEqual([
       "app",

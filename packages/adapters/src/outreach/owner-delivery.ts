@@ -5,7 +5,7 @@ import { historyMessageText } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { DeliveryResult } from "../authority/escalation-delivery.js";
 import { escalationChannel, postEscalation } from "../authority/escalation-delivery.js";
-import { readActivityDigest, readOwnerPresence } from "./owner-presence.js";
+import { ownerPushUrl, readActivityDigest, readOwnerPresence } from "./owner-presence.js";
 
 /**
  * One question, followed until it is answered or reported as not delivered. Every attempt is
@@ -73,6 +73,18 @@ async function sendThroughChannel(
           error: "the question is no longer in the thread",
         };
   }
+  if (input.channel === "push") {
+    const url = ownerPushUrl(deps.env ?? process.env);
+    if (!url) {
+      return {
+        delivered: false,
+        channel: "push",
+        status: null,
+        error: "no push endpoint is configured for this install",
+      };
+    }
+    return postPush(url, input.text, input.now);
+  }
   const channel = escalationChannel(deps.env ?? process.env);
   if (!channel) {
     return {
@@ -90,6 +102,37 @@ async function sendThroughChannel(
     at: input.now.toISOString(),
     source: "rakazo",
   });
+}
+
+/**
+ * A push is a plain POST with the text as the body and the title in a header, which is what a
+ * self-hosted ntfy topic and most gateways accept. A 2xx is a delivery; nothing else is.
+ */
+export async function postPush(url: string, text: string, now: Date): Promise<DeliveryResult> {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { title: "رسالة من راكازو", priority: "default" },
+      body: `${text.slice(0, 2000)}\n\n${now.toISOString()}`,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      return {
+        delivered: false,
+        channel: "push",
+        status: response.status,
+        error: `the push endpoint answered ${response.status}`,
+      };
+    }
+    return { delivered: true, channel: "push", status: response.status, error: null };
+  } catch (error) {
+    return {
+      delivered: false,
+      channel: "push",
+      status: null,
+      error: error instanceof Error ? error.message.slice(0, 300) : "unknown error",
+    };
+  }
 }
 
 export async function deliverOwnerQuestion(
