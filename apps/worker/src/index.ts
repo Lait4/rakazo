@@ -1,6 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { JobPublisher, JobQueueOrder, JobWorkerHost } from "@rakazo/adapter-kit";
-import { liveModelCatalogEnabled, unwrapEnvFromKeyManager } from "@rakazo/adapters";
+import {
+  liveModelCatalogEnabled,
+  sweepOwnerDeliveries,
+  unwrapEnvFromKeyManager,
+} from "@rakazo/adapters";
 import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { stopOnShutdownSignals } from "@rakazo/core/node/shutdown-signals";
 import { startWorkerHealth } from "./health.js";
@@ -389,6 +393,20 @@ async function main() {
     })
     .catch((error) => logger.error("spaces.board_lab_repair_failed", error));
   reconciler.start();
+  // A question to the owner is followed on a timer, not on the chief's memory: the ladder reads
+  // who is present, moves to the next channel when nobody answers, and writes an attempt row
+  // before every send, so "he knows" can never be said without a row behind it. Five minutes is
+  // finer than the shortest wait in the ladder (fifteen), so no step is missed or doubled.
+  const ownerDeliveryTimer = setInterval(() => {
+    void sweepOwnerDeliveries({ prisma })
+      .then((counts) => {
+        if (counts.sent > 0 || counts.stopped > 0 || counts.noChannel > 0) {
+          logger.info("owner_delivery.swept", counts);
+        }
+      })
+      .catch((error) => logger.error("owner_delivery.sweep_failed", error));
+  }, 5 * 60_000);
+  ownerDeliveryTimer.unref();
   // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
   // database answers gets a fresh process; during an outage the runner relaunches by itself, and
   // a restarted worker would only fail its startup against the same database.
