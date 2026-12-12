@@ -4057,6 +4057,56 @@ model OwnerPreference {
   @@map("owner_preferences")
 }
 
+/// A bounded search: the internet is an ocean, so a campaign names its goal, its waves, and the
+/// budget that ends it. Every probe is a lead with the inference that produced it.
+model SearchCampaign {
+  id            String   @id @default(cuid())
+  spaceId       String
+  userId        String
+  botId         String
+  goal          String
+  /// open | paused | done | stopped
+  status        String   @default("open")
+  stoppedReason String?
+  budgetProbes  Int      @default(12)
+  budgetTokens  Int      @default(200000)
+  spentProbes   Int      @default(0)
+  spentTokens   Int      @default(0)
+  /// Consecutive probes that found nothing; reset by any find.
+  emptyWaves    Int      @default(0)
+  wave          Int      @default(0)
+  startedAt     DateTime @default(now())
+  endedAt       DateTime?
+  leads         SearchLead[]
+
+  @@index([spaceId, userId, status])
+  @@map("search_campaigns")
+}
+
+model SearchLead {
+  id         String         @id @default(cuid())
+  campaignId String
+  campaign   SearchCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  /// web | local_files | account | history | memory | owner
+  source     String
+  /// What to look at, in one line.
+  target     String
+  /// The inference that produced this lead; empty when the owner asked for it directly.
+  why        String         @default("")
+  /// Expected probes, and how much it matters: 3 high, 2 medium, 1 low.
+  cost       Int            @default(1)
+  priority   Int            @default(2)
+  /// new | running | found | empty | failed | skipped
+  status     String         @default("new")
+  wave       Int            @default(0)
+  result     String?
+  observedAt DateTime?
+  createdAt  DateTime       @default(now())
+
+  @@index([campaignId, status, priority])
+  @@map("search_leads")
+}
+
 /// One place for everything known about the owner, at any truth level. Every item carries where it
 /// came from and when; a second, different value for the same key is written beside the first and
 /// the first is marked contradicted, never deleted. Supersedes owner_preferences as the owner file.

@@ -72,3 +72,102 @@ export const dossierTools: ConnectorTool[] = [
     },
   },
 ];
+
+/**
+ * A bounded search: the internet is an ocean, so a campaign names a goal, a budget, and waves of
+ * leads. The budget ends it, not the calendar; a run of empty probes stops it.
+ */
+export const searchCampaignDefinitions: ConnectorTool[] = [
+  {
+    name: "open_search_campaign",
+    description:
+      "Open a bounded search with the user's goal, a probe budget, and the first leads worth probing. Use it instead of roaming: the internet is an ocean, and a campaign says where it ends. Each lead keeps the inference that produced it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goal: { type: "string", description: "What is being looked for, in one line." },
+        budgetProbes: {
+          type: "integer",
+          minimum: 1,
+          maximum: 40,
+          description: "How many probes the whole campaign may spend. Default 12.",
+        },
+        budgetTokens: {
+          type: "integer",
+          minimum: 1,
+          description: "Token ceiling for the whole campaign. Default 200000.",
+        },
+        leads: {
+          type: "array",
+          maxItems: 50,
+          description: "Where to look first, highest priority first.",
+          items: {
+            type: "object",
+            properties: {
+              source: {
+                type: "string",
+                description: "web | local_files | account | history | memory | owner",
+              },
+              target: { type: "string", description: "What to look at, in one line." },
+              why: { type: "string", description: "The inference that produced this lead." },
+              cost: { type: "integer", minimum: 1, maximum: 5, description: "Expected probes." },
+              priority: { type: "integer", minimum: 1, maximum: 3, description: "3 highest." },
+            },
+            required: ["source", "target"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["goal"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "next_search_wave",
+    description:
+      "The next small wave of leads to probe, or the reason the campaign stops. Ask for it after recording the previous wave's results; results decide the next wave rather than a fixed plan.",
+    inputSchema: {
+      type: "object",
+      properties: { campaignId: { type: "string" } },
+      required: ["campaignId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "record_lead_result",
+    description:
+      "Record what one probe found, or that it found nothing, and what it cost. A find resets the run of empty probes; empties add up until the campaign stops instead of roaming.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        leadId: { type: "string" },
+        status: { type: "string", enum: ["found", "empty", "failed", "skipped"] },
+        result: { type: "string", description: "What was found, with its source." },
+        probes: { type: "integer", minimum: 0, maximum: 5 },
+        tokens: { type: "integer", minimum: 0 },
+      },
+      required: ["campaignId", "leadId", "status"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_campaign_status",
+    description:
+      "Where a campaign stands: waves, probes and tokens spent, what is left to probe. Ask for the time estimate only when the user asks how long it will take — with no finished probe there is no estimate, and say so.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        campaignId: { type: "string" },
+        estimate: { type: "boolean", description: "Only when the user asked how long." },
+        observedProbeMs: {
+          type: "array",
+          items: { type: "integer", minimum: 1 },
+          description: "Durations of probes that already finished, for the estimate.",
+        },
+      },
+      required: ["campaignId"],
+      additionalProperties: false,
+    },
+  },
+];

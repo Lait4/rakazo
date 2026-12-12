@@ -8,6 +8,7 @@ import {
   renderBotDirectory,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
+import { ownerDossierItems } from "@rakazo/db";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
@@ -17,6 +18,7 @@ import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
 import { formatCompactedSummary } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
+import { renderOwnerFile } from "./owner-file.prompt.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
 import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -510,6 +512,13 @@ export async function buildTurnPrompt(
     [renderBotDirectory(parts.tools.teammates, parts.tools.strategicBuiltins), groupDirectory]
       .filter(Boolean)
       .join("\n\n") || undefined;
+  // The chief reads the whole owner file every turn: one place, every item, at its truth level.
+  const ownerFile = parts.ctx.bot.isChief
+    ? renderOwnerFile(
+        await ownerDossierItems(deps.prisma, { spaceId: run.spaceId, userId: run.userId }),
+        deps.now?.() ?? new Date(),
+      )
+    : undefined;
   // The chief answers from the organization's live state, not from an earlier turn's memory.
   const companyState = parts.ctx.bot.isChief
     ? await loadCompanyState(deps.prisma, {
@@ -579,6 +588,7 @@ export async function buildTurnPrompt(
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,
     botDirectory,
     companyState,
+    ownerFile,
     runtimeState,
     teamCharter,
     turnCheckpoint,

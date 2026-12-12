@@ -99,6 +99,7 @@ export * from "./outreach/owner-dossier.js";
 export * from "./outreach/owner-outreach.js";
 export * from "./outreach/owner-preference.js";
 export * from "./outreach/owner-question-block.js";
+export * from "./outreach/search-campaign.js";
 export { botRunStatuses, primaryActiveRun } from "./threads/thread-listing.js";
 export * from "./threads/thread-reads.js";
 export type { ClaimedSteeringMessage, ClaimSteeringInput } from "./threads/thread-steering.js";

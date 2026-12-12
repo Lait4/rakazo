@@ -260,6 +260,88 @@ export function offersAgentConnectionTools(options: {
   );
 }
 
+/**
+ * The chief's own work: organize, grant, transmit, observe, approve. Every other tool is work for
+ * someone else. The chief reaches it only when it has nothing to organize — the exception its
+ * constitution allows, not a second identity.
+ */
+export const CHIEF_OFFICE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  // organize
+  "spawn_bot",
+  "archive_bot",
+  "update_bot",
+  "set_bot_tools",
+  "create_team",
+  "assign_bot_to_team",
+  "set_team_charter",
+  "read_team_charter",
+  "request_hire",
+  "approve_hire",
+  "export_team",
+  "import_team",
+  "set_computer_access",
+  "assign_work",
+  "run_subagent",
+  "agenda_add",
+  "agenda_list",
+  "agenda_update",
+  "ticket_create",
+  "ticket_update",
+  "ticket_comment",
+  "board_tickets",
+  "task_catalog",
+  "schedule_create",
+  "schedule_list",
+  "schedule_update",
+  // grant and judge
+  "grant_action",
+  "request_permission",
+  "decide_permission",
+  "privileges_matrix",
+  "list_bot_capabilities",
+  "list_model_keys",
+  "model_health_report",
+  "escalate_to_owner",
+  "record_path_attempt",
+  "record_owner_observation",
+  "propose_playbook",
+  "start_improvement_experiment",
+  "verify_claim",
+  "conclude_experiment",
+  "list_learning_state",
+  "preference_decision",
+  "review_work",
+  // transmit
+  "message_bot",
+  "handoff_to_bot",
+  "post_to_group",
+  "message_user",
+  "list_chief_requests",
+  "resolve_chief_request",
+  "list_team_requests",
+  "resolve_team_request",
+  "close_request",
+  // observe
+  "read_dossier",
+  "save_dossier_item",
+  "open_search_campaign",
+  "next_search_wave",
+  "record_lead_result",
+  "search_campaign_status",
+  "search_history",
+  "read_history",
+  "remember",
+  "save_memory",
+  "recall_memory",
+  "forget_memory",
+  "reflect_memory",
+  "delete_shared_memory",
+  "skill_read",
+  "feedback",
+  "find_tool",
+  "use_tool",
+]);
+
 export function selectBuiltinToolsForRun(options: {
   ticketBoardEnabled?: boolean;
   phoneCallsEnabled?: boolean;
@@ -277,6 +359,9 @@ export function selectBuiltinToolsForRun(options: {
   pageBrowserAllowed?: boolean;
   groupId: string | null;
   trigger: string;
+  /** The chief: only its own office, unless it has nothing left to organize. */
+  chiefOffice?: boolean;
+  chiefIdle?: boolean;
   semanticMemoryEnabled: boolean;
   /** The configured provider can forget individual facts. */
   semanticMemoryForgets?: boolean;

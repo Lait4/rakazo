@@ -6,7 +6,10 @@ import { personalCalendarTools } from "../personal-calendar/personal-calendar.to
 import { authorityTools } from "./builtin-authority.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
 import { conversationTools } from "./builtin-conversation.tool-definition.js";
-import { dossierTools } from "./builtin-dossier.tool-definition.js";
+import {
+  dossierTools,
+  searchCampaignDefinitions,
+} from "./builtin-dossier.tool-definition.js";
 import { fleetTools } from "./builtin-fleet.tool-definition.js";
 import { memoryTools } from "./builtin-memory.tool-definition.js";
 import { serviceTools } from "./builtin-services.tool-definition.js";
@@ -27,6 +30,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   meetingTranscriptTool,
   ...serviceTools,
   ...dossierTools,
+  ...searchCampaignDefinitions,
   ...memoryTools,
   ...workTools,
   ...personalCalendarTools,

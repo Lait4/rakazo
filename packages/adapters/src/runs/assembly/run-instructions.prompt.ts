@@ -448,6 +448,8 @@ export function userTurnInstructions(parts: {
   botDirectory: string | undefined;
   /** The chief's live organization snapshot; never set for other bots. */
   companyState?: string | undefined;
+  /** The owner file as one block; the chief reads it every turn. */
+  ownerFile?: string | undefined;
   /** The live system: what each bot is doing now, and what the rates point to. */
   runtimeState?: string | undefined;
   /** The current bot's standing team charter; never set for the chief. */
@@ -501,6 +503,7 @@ export function userTurnInstructions(parts: {
     ),
     parts.botDirectory,
     parts.companyState,
+    parts.ownerFile,
     parts.runtimeState,
     parts.teamCharter,
     offeredBuiltinClause(
