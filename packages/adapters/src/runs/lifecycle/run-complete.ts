@@ -35,6 +35,7 @@ import {
   shouldEnqueueCompaction,
 } from "../../runtime/context/history-compaction.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { distributeIntake } from "../../tasks/intake-distribution.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { redactBlocks } from "../assembly/run-messages.js";
 import {
@@ -200,6 +201,20 @@ export async function completeRun(ctx: RunContext) {
   });
   if (!completed) return;
   ctx.stopHeartbeatAfterCompletion();
+  // The owner's first message must reach a team, not stop at the chief: if the turn ends with no
+  // ticket anywhere, the code opens one on the team lead and wakes them (see 0054).
+  if (bot.isChief) {
+    await distributeIntake(
+      { prisma: deps.prisma, onTicketChange: deps.onTicketChange },
+      {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        chiefBotId: bot.id,
+        runId,
+        botIsChief: true,
+      },
+    ).catch((error) => getLogger().error("intake.distribute_failed", error, { runId }));
+  }
   if (run.trigger === "routine" && run.routineId) {
     await clearRoutineBackoff(deps, { routineId: run.routineId, userId: run.userId });
     await deleteSpentRoutine(deps, {

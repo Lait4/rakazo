@@ -26,6 +26,10 @@ function makePrisma(settings: { id: string; ownerUserId: string | null } | null)
     },
     memoryDocument: { findFirst: vi.fn(async () => null), create: create() },
     notificationPreference: { create: create() },
+    user: {
+      findUnique: vi.fn(async () => ({ labs: [] })),
+      update: vi.fn(async (_input: { data: Record<string, unknown> }) => ({})),
+    },
   };
   return prisma;
 }
@@ -117,6 +121,10 @@ describe("bootstrapUserSpace concurrency", () => {
         create: vi.fn(async () => ({})),
       },
       notificationPreference: { create: vi.fn(uniqueViolation) },
+      user: {
+        findUnique: vi.fn(async () => ({ labs: ["board"] })),
+        update: vi.fn(async () => ({})),
+      },
     };
     const result = await bootstrapUserSpace(prisma as unknown as PrismaClient, { id: "user-1" });
 

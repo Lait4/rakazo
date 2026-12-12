@@ -6,7 +6,13 @@ import { isUniqueViolation } from "../database/prisma-errors.js";
 
 type OrganizationClient = Pick<
   PrismaClient,
-  "organization" | "member" | "space" | "spaceMember" | "memoryDocument" | "notificationPreference"
+  | "organization"
+  | "member"
+  | "space"
+  | "spaceMember"
+  | "memoryDocument"
+  | "notificationPreference"
+  | "user"
 >;
 
 function newId(): string {
@@ -116,6 +122,16 @@ export async function bootstrapUserSpace(
     create: { id: "default" },
     update: {},
   });
+  // The Chief's constitution is built on tickets: a ticket is how work reaches a bot, and an
+  // assignment wakes its owner. The board lab is what lets both happen, so a Space whose owner
+  // never visits Settings must still start with it on; without it every team sits idle and the
+  // Chief does all the work himself.
+  const owner = await prisma.user.findUnique({ where: { id: user.id }, select: { labs: true } });
+  if (owner && !(owner.labs ?? []).includes("board")) {
+    await prisma.user
+      .update({ where: { id: user.id }, data: { labs: [...(owner.labs ?? []), "board"] } })
+      .catch((error) => getLogger().error("space.board_lab_failed", error, { spaceId }));
+  }
   // A new Space starts with its Chief and the team that builds teams; neither has a model yet.
   // A failure here leaves a usable Space without its Chief, so it is logged, never swallowed.
   await ensureChiefOffice(prisma as PrismaClient, { spaceId, userId: user.id }).catch((error) =>

@@ -19,6 +19,7 @@ import { formatCompactedSummary } from "../../runtime/context/history-compaction
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import { renderOwnerFile } from "./owner-file.prompt.js";
+import { formatRoleCard, loadRoleCard } from "./role-card.prompt.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
 import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -541,6 +542,13 @@ export async function buildTurnPrompt(
           now: deps.now?.() ?? new Date(),
         })
       : undefined;
+  // Every bot reads its own card: who it is, what is on its desk, and what its job is. A worker
+  // that has never been given a ticket learns that here rather than from silence.
+  const roleCard = await loadRoleCard(deps.prisma, {
+    spaceId: run.spaceId,
+    botId: parts.ctx.bot.id,
+    now: deps.now?.() ?? new Date(),
+  });
   // A team's charter is its standing purpose. A member sees its own; the chief, who shapes
   // teams, sees every active charter so a new team is not created against an older one.
   const chiefTeamCharters = parts.ctx.bot.isChief
@@ -587,6 +595,7 @@ export async function buildTurnPrompt(
     resumeHistoryMessageIds: resumeHistory?.representedMessageIds,
     resumeAnswerReplyContexts: resumeHistory?.answerReplyContexts,
     botDirectory,
+    roleCard: roleCard ? formatRoleCard(roleCard) : undefined,
     companyState,
     ownerFile,
     runtimeState,

@@ -448,6 +448,7 @@ export function userTurnInstructions(parts: {
   botDirectory: string | undefined;
   /** The chief's live organization snapshot; never set for other bots. */
   companyState?: string | undefined;
+  roleCard?: string | undefined;
   /** The owner file as one block; the chief reads it every turn. */
   ownerFile?: string | undefined;
   /** The live system: what each bot is doing now, and what the rates point to. */
@@ -502,6 +503,7 @@ export function userTurnInstructions(parts: {
         : "Subagent delegation is unavailable in this conversation. Complete the work yourself; do not claim to have delegated it.",
     ),
     parts.botDirectory,
+    parts.roleCard,
     parts.companyState,
     parts.ownerFile,
     parts.runtimeState,

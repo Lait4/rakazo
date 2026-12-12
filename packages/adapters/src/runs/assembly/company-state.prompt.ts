@@ -36,6 +36,15 @@ export type CompanyStateData = {
     due: number;
     items: Array<{ title: string; impact: number; cost: number; reopenAt: string | null }>;
   };
+  /** Who actually did the work, read from runs and tool events, never from a bot's own report. */
+  work: {
+    youCalls: number;
+    leadCalls: number;
+    workerCalls: number;
+    idleBots: string[];
+    idleOf: number;
+    assignedToYou: number;
+  };
   learning: {
     observations: number;
     activeRules: string[];
@@ -77,6 +86,8 @@ export async function loadCompanyState(
     agendaOpen,
     agendaDue,
     agendaItems,
+    toolEvents,
+    assignedToYou,
   ] = await Promise.all([
     prisma.team.findMany({
       where: { spaceId, archivedAt: null },
@@ -143,9 +154,25 @@ export async function loadCompanyState(
       take: MAX_LISTED,
       select: { title: true, impact: true, cost: true, reopenAt: true },
     }),
+    prisma.event.groupBy({
+      by: ["botId"],
+      where: { spaceId, type: "agent.tool.called", createdAt: { gte: failedSince } },
+      _count: { _all: true },
+    }),
+    prisma.ticket.count({
+      where: { spaceId, assigneeBotId: botId, status: { notIn: ["done", "closed"] } },
+    }),
   ]);
 
   const botName = new Map(bots.map((bot) => [bot.id, bot.name]));
+  const callsByBot = new Map(toolEvents.map((row) => [row.botId, row._count._all]));
+  const roleOf = (bot: { isChief: boolean; isTeamLead: boolean }) =>
+    bot.isChief ? "chief" : bot.isTeamLead ? "lead" : "worker";
+  const callsByRole = { chief: 0, lead: 0, worker: 0 };
+  for (const bot of bots) callsByRole[roleOf(bot)] += callsByBot.get(bot.id) ?? 0;
+  const idleBots = bots
+    .filter((bot) => !bot.isChief && (callsByBot.get(bot.id) ?? 0) === 0)
+    .map((bot) => bot.name);
   const byStatus: Record<string, number> = {};
   let urgent = 0;
   let stale = 0;
@@ -212,6 +239,14 @@ export async function loadCompanyState(
       runningExperiments: experiments.map((row) => short(row.hypothesis, 140)),
       invalidatedRules,
     },
+    work: {
+      youCalls: callsByRole.chief,
+      leadCalls: callsByRole.lead,
+      workerCalls: callsByRole.worker,
+      idleBots: idleBots.slice(0, MAX_LISTED),
+      idleOf: bots.filter((bot) => !bot.isChief).length,
+      assignedToYou,
+    },
   };
   return formatCompanyState(data, now);
 }
@@ -246,6 +281,12 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
           .map((run) => `${run.bot}: ${run.error}`)
           .join("; ")}.`
       : `Failed runs in the last ${FAILED_RUN_WINDOW_HOURS}h: none recorded.`,
+    `Who worked in the last ${FAILED_RUN_WINDOW_HOURS}h: you ${data.work.youCalls} tool calls; team leads ${data.work.leadCalls}; workers ${data.work.workerCalls}. ${
+      data.work.idleBots.length
+        ? `${data.work.idleBots.length} of ${data.work.idleOf} bots other than you made no tool call: ${data.work.idleBots.join(", ")}.`
+        : `Every one of your ${data.work.idleOf} other bots made at least one tool call.`
+    }${data.work.assignedToYou ? ` Open tickets assigned to you: ${data.work.assignedToYou}.` : ""}`,
+    "Your job is that the others work, not that the work gets done: a call you make yourself is a call a bot did not make, and the owner paid for a team, not for one model.",
     data.spending.limit
       ? `Spending: ${data.spending.spent} of ${data.spending.limit} ${data.spending.period ?? ""}.`
       : `Spending: no limit set; recorded payments ${data.spending.spent ?? "0"}.`,

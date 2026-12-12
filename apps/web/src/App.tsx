@@ -276,6 +276,11 @@ function SessionApp() {
                   }
                 />
               ))}
+              {/* The ways people type these by hand; a first visit should never land on 404. */}
+              <Route path="/signup" element={<Navigate to="/sign-up" replace />} />
+              <Route path="/signin" element={<Navigate to="/sign-in" replace />} />
+              <Route path="/login" element={<Navigate to="/sign-in" replace />} />
+              <Route path="/register" element={<Navigate to="/sign-up" replace />} />
               <Route
                 path="/forgot-password"
                 element={

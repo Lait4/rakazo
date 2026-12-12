@@ -22,6 +22,14 @@ const empty: CompanyStateData = {
   spending: { limit: null, spent: null, period: null },
   agenda: { open: 0, due: 0, items: [] },
   learning: { observations: 0, activeRules: [], runningExperiments: [], invalidatedRules: 0 },
+  work: {
+    youCalls: 0,
+    leadCalls: 0,
+    workerCalls: 0,
+    idleBots: [],
+    idleOf: 0,
+    assignedToYou: 0,
+  },
 };
 
 describe("company state (0024)", () => {
