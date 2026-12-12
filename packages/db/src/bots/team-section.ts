@@ -19,7 +19,10 @@ export async function ensureTeamSection(
     botIds: readonly (string | null | undefined)[];
   },
 ): Promise<string> {
-  const name = String(input.name ?? "").trim().slice(0, 120) || "Team";
+  const name =
+    String(input.name ?? "")
+      .trim()
+      .slice(0, 120) || "Team";
   const section =
     (await prisma.botSection.findFirst({
       where: { spaceId: input.spaceId, name },

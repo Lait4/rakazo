@@ -7,8 +7,8 @@ import {
   redactSecrets,
   renderBotDirectory,
 } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging";
 import { ownerDossierItems } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { loadBotGroupDirectory } from "../../bots/group-handoff.js";
 import { parsePlaybook } from "../../bots/teaching-session.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
@@ -18,8 +18,6 @@ import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
 import { formatCompactedSummary } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
-import { renderOwnerFile } from "./owner-file.prompt.js";
-import { formatRoleCard, loadRoleCard } from "./role-card.prompt.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
 import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
@@ -31,7 +29,9 @@ import { missingTurnImagesInstruction } from "../turn/run-turn-images.prompt.js"
 import { checkpointAnswerHistory } from "./checkpoint-answer-history.js";
 import { loadCompanyState, loadRuntimeBriefing } from "./company-state.prompt.js";
 import { formatCurrentTimeInstruction, unknownTimeZoneInstruction } from "./current-time.prompt.js";
+import { renderOwnerFile } from "./owner-file.prompt.js";
 import { loadReplyContext } from "./reply-context.js";
+import { formatRoleCard, loadRoleCard } from "./role-card.prompt.js";
 import type {
   ComputerInstructions,
   PreparedRunComputer,

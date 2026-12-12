@@ -13,6 +13,7 @@ describe("role card (0054)", () => {
       assigned: [],
       assignedOpen: 0,
       lastDelivered: null,
+      sorting: null,
     });
     expect(card).toContain("You are باحث, worker in فريق-التنظيم");
     expect(card).toContain("Above you: قائد-التنظيم");
@@ -31,8 +32,12 @@ describe("role card (0054)", () => {
       assigned: [{ ref: "RKZ-7", title: "وزّع المدخل", status: "todo", waiting: "2d" }],
       assignedOpen: 1,
       lastDelivered: "RKZ-3 «تقرير» at 2026-01-02",
+      sorting: { teamSize: 4, withTicket: 0, worked24h: 0, oldestWaiting: "2d" },
     });
     expect(card).toContain("Below you: 8 bots of your team.");
+    expect(card).toContain("Your team: 4 bots. With a ticket on their desk right now: 0");
+    expect(card).toContain("is not moving down");
+    expect(card).toContain("Your next call is assign_work");
     expect(card).toContain("On your desk now (1 open): RKZ-7 «وزّع المدخل» todo, waiting 2d.");
     expect(card).toContain("Your job is the queue");
   });
@@ -47,6 +52,7 @@ describe("role card (0054)", () => {
       assigned: [],
       assignedOpen: 0,
       lastDelivered: null,
+      sorting: null,
     });
     expect(card).toContain("chief of this space");
     expect(card).toContain("Your job is that the others work, not that the work gets done.");

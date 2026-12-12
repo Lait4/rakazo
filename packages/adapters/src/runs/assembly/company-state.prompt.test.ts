@@ -36,7 +36,7 @@ describe("company state (0024)", () => {
   it("names the real structure and the work waiting on the chief", () => {
     const data: CompanyStateData = {
       ...empty,
-      teams: [{ name: "Research", lead: "scout", members: 3 }],
+      teams: [{ name: "Research", lead: "scout", members: 3, leadOpen: 0, membersWithTicket: 3 }],
       bots: {
         total: 5,
         chiefs: 1,

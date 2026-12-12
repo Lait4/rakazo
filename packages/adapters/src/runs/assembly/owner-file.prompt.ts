@@ -35,9 +35,7 @@ export function renderOwnerFile(rows: readonly OwnerFileRow[], now = new Date())
       `confidence ${row.confidence}/5`,
       row.sourceRef ? `at ${row.sourceRef}` : "",
     ].filter(Boolean);
-    lines.push(
-      `- ${row.key}: ${row.value.slice(0, VALUE_SHOWN)} — ${meta.join(" · ")}`,
-    );
+    lines.push(`- ${row.key}: ${row.value.slice(0, VALUE_SHOWN)} — ${meta.join(" · ")}`);
   }
   const contradicted = rows.filter((row) => row.truth === "contradicted").length;
   const stale = rows.filter(

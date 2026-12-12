@@ -10,7 +10,14 @@ const FAILED_RUN_WINDOW_HOURS = 24;
 const MAX_LISTED = 5;
 
 export type CompanyStateData = {
-  teams: Array<{ name: string; lead: string | null; members: number }>;
+  teams: Array<{
+    name: string;
+    lead: string | null;
+    members: number;
+    /** Open tickets sitting on the lead's own desk, and how many of its bots have any. */
+    leadOpen: number;
+    membersWithTicket: number;
+  }>;
   bots: {
     total: number;
     chiefs: number;
@@ -107,7 +114,7 @@ export async function loadCompanyState(
     }),
     prisma.ticket.findMany({
       where: { spaceId, status: { notIn: ["done", "closed"] } },
-      select: { status: true, priority: true, updatedAt: true },
+      select: { status: true, priority: true, updatedAt: true, assigneeBotId: true },
     }),
     prisma.ticket.count({ where: { spaceId, status: "done", evidence: null } }),
     prisma.hireRequest.count({ where: { spaceId, status: "pending" } }),
@@ -173,6 +180,11 @@ export async function loadCompanyState(
   const idleBots = bots
     .filter((bot) => !bot.isChief && (callsByBot.get(bot.id) ?? 0) === 0)
     .map((bot) => bot.name);
+  const openByBot = new Map<string, number>();
+  for (const ticket of tickets) {
+    if (!ticket.assigneeBotId) continue;
+    openByBot.set(ticket.assigneeBotId, (openByBot.get(ticket.assigneeBotId) ?? 0) + 1);
+  }
   const byStatus: Record<string, number> = {};
   let urgent = 0;
   let stale = 0;
@@ -187,6 +199,10 @@ export async function loadCompanyState(
       name: team.name,
       lead: team.leadBotId ? (botName.get(team.leadBotId) ?? null) : null,
       members: team.bots.length,
+      leadOpen: team.leadBotId ? (openByBot.get(team.leadBotId) ?? 0) : 0,
+      membersWithTicket: team.bots.filter(
+        (bot) => bot.id !== team.leadBotId && (openByBot.get(bot.id) ?? 0) > 0,
+      ).length,
     })),
     bots: {
       total: bots.length,
@@ -262,7 +278,7 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
       ? `Teams (${data.teams.length}): ${data.teams
           .map(
             (team) =>
-              `${team.name} — lead: ${team.lead ?? "none"} — ${team.members} ${team.members === 1 ? "bot" : "bots"}`,
+              `${team.name} — lead: ${team.lead ?? "none"} — ${team.members} ${team.members === 1 ? "bot" : "bots"}; on the lead's desk: ${team.leadOpen} open; members with a ticket: ${team.membersWithTicket} of ${Math.max(0, team.members - 1)}`,
           )
           .join("; ")}.`
       : "Teams: none yet.",
@@ -286,6 +302,13 @@ export function formatCompanyState(data: CompanyStateData, now: Date): string {
         ? `${data.work.idleBots.length} of ${data.work.idleOf} bots other than you made no tool call: ${data.work.idleBots.join(", ")}.`
         : `Every one of your ${data.work.idleOf} other bots made at least one tool call.`
     }${data.work.assignedToYou ? ` Open tickets assigned to you: ${data.work.assignedToYou}.` : ""}`,
+    ...(data.teams.some(
+      (team) => team.members > 1 && team.leadOpen > 0 && team.membersWithTicket === 0,
+    )
+      ? [
+          "Where it stops: a lead holds open work and none of its bots has a ticket. That is not the lead working hard, it is the work not being distributed; ask that lead for its split, or assign the split yourself with assign_work, and say which.",
+        ]
+      : []),
     "Your job is that the others work, not that the work gets done: a call you make yourself is a call a bot did not make, and the owner paid for a team, not for one model.",
     data.spending.limit
       ? `Spending: ${data.spending.spent} of ${data.spending.limit} ${data.spending.period ?? ""}.`

@@ -20,9 +20,11 @@ function fakePrisma(chiefExists = false) {
   const prisma = {
     bot: {
       findFirst: vi.fn(
-        async (
-          { where }: { where?: { spawnKey?: string; id?: string; isChief?: boolean } } = {},
-        ) => {
+        async ({
+          where,
+        }: {
+          where?: { spawnKey?: string; id?: string; isChief?: boolean };
+        } = {}) => {
           if (where?.spawnKey) {
             return spawnKeys.has(where.spawnKey) ? { id: where.spawnKey } : null;
           }

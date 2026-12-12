@@ -2,7 +2,6 @@ import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "../generated/prisma/client.js";
 import { createThreadMessage } from "../threads/messages.js";
 import { createRepos } from "./bot-repository.js";
-import { ensureTeamSection } from "./team-section.js";
 import {
   CHIEF_CONSTITUTION,
   CHIEF_DESCRIPTION,
@@ -12,6 +11,7 @@ import {
   ORG_TEAM_MEMBERS,
   orgTeamLeadInstructions,
 } from "./chief-constitution.js";
+import { ensureTeamSection } from "./team-section.js";
 
 export type ChiefOfficeRepos = Pick<ReturnType<typeof createRepos>, "createBot">;
 

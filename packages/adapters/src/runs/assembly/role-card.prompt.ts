@@ -13,6 +13,15 @@ export type RoleCardData = {
   assigned: Array<{ ref: string; title: string; status: string; waiting: string }>;
   assignedOpen: number;
   lastDelivered: string | null;
+  /** Chief and lead only: whether the work they hold has reached the desks below them. */
+  sorting: RoleCardSorting | null;
+};
+
+export type RoleCardSorting = {
+  teamSize: number;
+  withTicket: number;
+  worked24h: number;
+  oldestWaiting: string | null;
 };
 
 function waiting(since: Date, now: Date): string {
@@ -75,9 +84,21 @@ export async function loadRoleCard(
       board: { select: { ticketPrefix: true } },
     },
   });
+  const role = bot.isChief ? "chief" : bot.isTeamLead ? "lead" : "worker";
+  const sorting =
+    role === "worker"
+      ? null
+      : await loadSorting(prisma, {
+          spaceId,
+          botId,
+          role,
+          teamId: bot.teamId,
+          now,
+          oldestWaiting: tickets[0] ? waiting(tickets[0].createdAt, now) : null,
+        });
   return {
     name: bot.name,
-    role: bot.isChief ? "chief" : bot.isTeamLead ? "lead" : "worker",
+    role,
     teamName: team?.name ?? null,
     leadName: lead?.name ?? null,
     botsBelow: team ? Math.max(0, team.bots.length - 1) : 0,
@@ -91,6 +112,68 @@ export async function loadRoleCard(
     lastDelivered: delivered
       ? `${delivered.board.ticketPrefix}-${delivered.number} «${delivered.title}» at ${delivered.completedAt!.toISOString().slice(0, 10)}`
       : null,
+    sorting,
+  };
+}
+
+/**
+ * The one fact a chief and a lead must not have to infer: whether the work on their own desk
+ * has reached the bots below them. Counted from tickets and events, never from a bot's report.
+ */
+async function loadSorting(
+  prisma: PrismaClient,
+  input: {
+    spaceId: string;
+    botId: string;
+    role: "chief" | "lead";
+    teamId: string | null;
+    now: Date;
+    oldestWaiting: string | null;
+  },
+): Promise<RoleCardSorting> {
+  const { spaceId, botId, role, teamId, now, oldestWaiting } = input;
+  const below = await prisma.bot.findMany({
+    where: {
+      spaceId,
+      archivedAt: null,
+      id: { not: botId },
+      ...(role === "chief"
+        ? { isChief: false }
+        : { teamId: teamId ?? "__no_team__", isTeamLead: false }),
+    },
+    select: { id: true },
+  });
+  const ids = below.map((bot) => bot.id);
+  if (ids.length === 0) {
+    return { teamSize: 0, withTicket: 0, worked24h: 0, oldestWaiting };
+  }
+  const [withTicketRows, workedRows] = await Promise.all([
+    prisma.ticket.groupBy({
+      by: ["assigneeBotId"],
+      where: {
+        spaceId,
+        archivedAt: null,
+        status: { in: OPEN_STATUSES },
+        assigneeBotId: { in: ids },
+      },
+      _count: { _all: true },
+    }),
+    prisma.event.groupBy({
+      by: ["botId"],
+      where: {
+        spaceId,
+        type: "agent.tool.called",
+        createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+        botId: { in: ids },
+      },
+      _count: { _all: true },
+    }),
+  ]);
+  return {
+    teamSize: ids.length,
+    withTicket: withTicketRows.filter((row) => row._count._all > 0).length,
+    worked24h: workedRows.filter((row) => row._count._all > 0).length,
+    oldestWaiting,
   };
 }
 
@@ -128,6 +211,7 @@ export function formatRoleCard(data: RoleCardData): string {
           "; ",
         )}${data.assignedOpen > MAX_TICKETS ? `; and ${data.assignedOpen - MAX_TICKETS} more` : ""}.`
     : "On your desk now: nothing. No ticket is assigned to you.";
+  const sorting = formatSorting(data);
   const last = data.lastDelivered
     ? `Last thing recorded as delivered by you: ${data.lastDelivered}.`
     : "Nothing is recorded as delivered by you yet.";
@@ -135,9 +219,33 @@ export function formatRoleCard(data: RoleCardData): string {
     "<your_job>",
     `You are ${data.name}, ${place}. ${above}${below}`,
     desk,
+    ...(sorting ? [sorting] : []),
     last,
     `Reading: ${DUTY[data.role]}`,
     "If this card and your instructions disagree about what is on your desk, the card is right: it is read from the database at the start of this turn.",
     "</your_job>",
   ].join("\n");
+}
+
+/**
+ * Numbers, then the one instruction that follows from them. A chief or lead that holds open
+ * work while every bot below it is idle is the exact failure this card exists to end.
+ */
+function formatSorting(data: RoleCardData): string | null {
+  const sorting = data.sorting;
+  if (!sorting) return null;
+  const holding = data.assignedOpen > 0;
+  const stalled = holding && sorting.teamSize > 0 && sorting.withTicket === 0;
+  const below =
+    data.role === "chief"
+      ? `Bots below you: ${sorting.teamSize}. With a ticket on their desk right now: ${sorting.withTicket}. Ran a tool in the last 24h: ${sorting.worked24h}.`
+      : `Your team: ${sorting.teamSize} bots. With a ticket on their desk right now: ${sorting.withTicket}. Ran a tool in the last 24h: ${sorting.worked24h}.`;
+  const verdict = stalled
+    ? `So the work on your desk is not moving down: ${data.assignedOpen} open ticket(s) with you${
+        sorting.oldestWaiting ? `, the oldest waiting ${sorting.oldestWaiting}` : ""
+      }, and ${sorting.withTicket} of ${sorting.teamSize} have nothing. This is not work to do yourself. Your next call is assign_work, one ticket per bot that fits, carrying the part each one owns; if the ticket genuinely cannot be split, say so in one line with the reason and stop.`
+    : holding
+      ? `Work is reaching the desks below you; keep it that way and read what comes back before you call it done.`
+      : `Nothing is waiting on you, so nothing is stalled by you.`;
+  return ["<sorting>", below, verdict, "</sorting>"].join("\n");
 }
