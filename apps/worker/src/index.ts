@@ -74,6 +74,7 @@ import {
   databaseCapacityBackoffMs,
   databaseOutage,
   parsePositiveInteger,
+  repairMissingBoardLab,
   runAsSystem,
 } from "@rakazo/db";
 import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
@@ -380,6 +381,13 @@ async function main() {
     }
   }
   if (stopping) return;
+  // A Space created before signup turned the board lab on has a team that no ticket can wake, so
+  // every boot repairs those in place rather than leaving them standing still for good.
+  await repairMissingBoardLab(prisma)
+    .then((repaired) => {
+      if (repaired > 0) logger.info("spaces.board_lab_repaired", { spaces: repaired });
+    })
+    .catch((error) => logger.error("spaces.board_lab_repair_failed", error));
   reconciler.start();
   // Docker restarts an exited worker but not an unhealthy one. A runner that stays down while the
   // database answers gets a fresh process; during an outage the runner relaunches by itself, and

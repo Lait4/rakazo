@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
-import { bootstrapUserSpace, createOrganizationWithDefaultSpace } from "./bootstrap-user.js";
+import {
+  bootstrapUserSpace,
+  createOrganizationWithDefaultSpace,
+  repairMissingBoardLab,
+} from "./bootstrap-user.js";
 
 function makePrisma(settings: { id: string; ownerUserId: string | null } | null) {
   const create = () => vi.fn(async (_input: { data: Record<string, unknown> }) => ({}));
@@ -157,5 +161,21 @@ describe("createOrganizationWithDefaultSpace", () => {
     expect(prisma.memoryDocument.create).toHaveBeenCalledOnce();
     expect(prisma.notificationPreference.create).toHaveBeenCalledOnce();
     expect(prisma.deploymentSettings.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("repairMissingBoardLab", () => {
+  it("repairs only an untouched lab set, and reports how many it touched", async () => {
+    const calls: string[] = [];
+    const prisma = {
+      $executeRaw: (strings: TemplateStringsArray) => {
+        calls.push(strings.join("?"));
+        return Promise.resolve(2);
+      },
+    };
+    await expect(repairMissingBoardLab(prisma as never)).resolves.toBe(2);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("cardinality(labs) = 0");
+    expect(calls[0]).toContain("'board'");
   });
 });

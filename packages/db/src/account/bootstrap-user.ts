@@ -105,6 +105,24 @@ export function personalOrganizationSlug(userId: string): string {
   return `user-${userId.slice(0, 12)}`;
 }
 
+/**
+ * Turn the board lab on for the Spaces that were created before signup did it for them.
+ *
+ * A Space whose owner never had `board` is a Space where no ticket ever wakes a bot: the Chief
+ * does everything himself and the team stands still, silently, forever. Fixing signup only helps
+ * the Spaces created after the fix, so every boot repairs the ones already on disk. Only an
+ * untouched set (`labs` empty or null) is repaired, so a choice made in Settings is left alone.
+ */
+export async function repairMissingBoardLab(
+  prisma: Pick<PrismaClient, "$executeRaw">,
+): Promise<number> {
+  const repaired = await prisma.$executeRaw`
+    UPDATE "user"
+       SET labs = COALESCE(labs, '{}'::text[]) || 'board'::text
+     WHERE labs IS NULL OR cardinality(labs) = 0`;
+  return Number(repaired ?? 0);
+}
+
 /** Provision a personal workspace. Signup never grants deployment administration. */
 export async function bootstrapUserSpace(
   prisma: OrganizationClient & Pick<PrismaClient, "deploymentSettings">,

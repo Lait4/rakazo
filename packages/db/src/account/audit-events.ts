@@ -27,7 +27,11 @@ type AuditEventDb = Pick<PrismaClient, "auditEvent" | "space" | "user" | "member
 
 /** One-way link over the stored row. The anchor key stays outside the app. */
 function eventHash(prevHash: string, row: Prisma.AuditEventCreateManyInput): string {
-  return createHash("sha256").update(prevHash).update("\n").update(JSON.stringify(row)).digest("hex");
+  return createHash("sha256")
+    .update(prevHash)
+    .update("\n")
+    .update(JSON.stringify(row))
+    .digest("hex");
 }
 
 function anchorDaily(hash: string): void {
