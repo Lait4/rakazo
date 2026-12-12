@@ -277,6 +277,28 @@ export async function deliverOwnerQuestion(
 }
 
 /** The questions due for a follow-up, oldest first. */
+/**
+ * Two workers sweeping at the same minute must not both send the same question. The lock is the
+ * database's, not ours: a replica that cannot take it skips this question and the other one sends.
+ * A database that has no advisory locks must not stop delivery, so a failed lock call runs unlocked.
+ */
+export async function withOwnerLock<T>(
+  prisma: PrismaClient,
+  id: string,
+  run: () => Promise<T>,
+): Promise<T | null> {
+  const rows = await prisma.$queryRaw<
+    { locked: boolean }[]
+  >`SELECT pg_try_advisory_lock(hashtext(${id})) AS locked`.catch(() => null);
+  if (!rows) return run();
+  if (!rows[0]?.locked) return null;
+  try {
+    return await run();
+  } finally {
+    await prisma.$queryRaw`SELECT pg_advisory_unlock(hashtext(${id}))`.catch(() => null);
+  }
+}
+
 export async function sweepOwnerDeliveries(
   deps: OwnerDeliveryDeps,
   input: { now?: Date; limit?: number } = {},
@@ -286,6 +308,8 @@ export async function sweepOwnerDeliveries(
   waited: number;
   stopped: number;
   noChannel: number;
+  /** Another replica held the question; it sends, not us. */
+  skipped: number;
 }> {
   const now = input.now ?? new Date();
   const rows = await deps.prisma.ownerOutreach.findMany({
@@ -294,10 +318,22 @@ export async function sweepOwnerDeliveries(
     take: input.limit ?? 20,
     select: { id: true },
   });
-  const counts = { considered: rows.length, sent: 0, waited: 0, stopped: 0, noChannel: 0 };
+  const counts = {
+    considered: rows.length,
+    sent: 0,
+    waited: 0,
+    stopped: 0,
+    noChannel: 0,
+    skipped: 0,
+  };
   for (const row of rows) {
-    const step = await deliverOwnerQuestion(deps, { outreachId: row.id, now }).catch(() => null);
-    if (!step) continue;
+    const step = await withOwnerLock(deps.prisma, row.id, () =>
+      deliverOwnerQuestion(deps, { outreachId: row.id, now }),
+    ).catch(() => null);
+    if (!step) {
+      counts.skipped += 1;
+      continue;
+    }
     if (step.action === "send" && step.delivered) counts.sent += 1;
     else if (step.action === "wait") counts.waited += 1;
     else if (step.action === "give_up") counts.stopped += 1;

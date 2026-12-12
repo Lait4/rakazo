@@ -4,6 +4,7 @@ import {
   deliverOwnerQuestion,
   listDeliveryAttempts,
   sweepOwnerDeliveries,
+  withOwnerLock,
 } from "./owner-delivery.js";
 
 const NOW = new Date("2026-12-12T18:00:00.000Z");
@@ -24,7 +25,7 @@ function outreach(over: Record<string, unknown> = {}) {
 type MockDb = Record<
   "ownerOutreach" | "escalationDelivery" | "message" | "run" | "userDevice" | "ticket" | "event",
   Record<string, ReturnType<typeof vi.fn>>
->;
+> & { $queryRaw: ReturnType<typeof vi.fn>; $executeRaw: ReturnType<typeof vi.fn> };
 
 function fakePrisma(): MockDb {
   const base: MockDb = {
@@ -48,6 +49,9 @@ function fakePrisma(): MockDb {
     userDevice: { findFirst: vi.fn(async (_args?: unknown) => null) },
     ticket: { count: vi.fn(async (_args?: unknown) => 0) },
     event: { count: vi.fn(async (_args?: unknown) => 0) },
+    // Advisory locks answer as Postgres would: the first sweep takes the question.
+    $queryRaw: vi.fn(async (_args?: unknown) => [{ locked: true }]),
+    $executeRaw: vi.fn(async (_args?: unknown) => 1),
   };
   return base;
 }
@@ -182,7 +186,32 @@ describe("sweepOwnerDeliveries", () => {
     const prisma = fakePrisma();
     prisma.ownerOutreach.findMany = vi.fn(async (_args?: unknown) => [{ id: "out1" }]);
     const counts = await sweepOwnerDeliveries(asDeps(prisma), { now: NOW });
-    expect(counts).toEqual({ considered: 1, sent: 1, waited: 0, stopped: 0, noChannel: 0 });
+    expect(counts).toEqual({
+      considered: 1,
+      sent: 1,
+      waited: 0,
+      stopped: 0,
+      noChannel: 0,
+      skipped: 0,
+    });
+  });
+
+  it("skips a question another replica holds instead of sending it twice", async () => {
+    const prisma = fakePrisma();
+    prisma.ownerOutreach.findMany = vi.fn(async (_args?: unknown) => [{ id: "out1" }]);
+    prisma.$queryRaw = vi.fn(async (_args?: unknown) => [{ locked: false }]);
+    const counts = await sweepOwnerDeliveries(asDeps(prisma), { now: NOW });
+    expect(counts).toMatchObject({ considered: 1, sent: 0, skipped: 1 });
+    expect(prisma.escalationDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it("still delivers when the database has no advisory locks", async () => {
+    const prisma = fakePrisma();
+    prisma.$queryRaw = vi.fn(async () => {
+      throw new Error("function pg_try_advisory_lock does not exist");
+    });
+    const step = await withOwnerLock(asDeps(prisma).prisma, "out1", async () => "sent");
+    expect(step).toBe("sent");
   });
 
   it("survives one failing question and still handles the rest", async () => {
