@@ -94,6 +94,14 @@ const CODE_CAPABLE = new Set<string>(CODE_CAPABLE_TOOLS);
  * download, into the Downloads folder, which nothing left to a strict login bot runs or opens.
  */
 export const NOT_CODE_CAPABLE_TOOLS: ReadonlySet<string> = new Set([
+  // 0049–0050: the owner file and the bounded search. They read and write product rows through
+  // the database, never a file of their own on the bot's computer.
+  "read_dossier",
+  "save_dossier_item",
+  "open_search_campaign",
+  "next_search_wave",
+  "record_lead_result",
+  "search_campaign_status",
   "review_work",
   // 0039–0040: the chief's signed report and the steward's read-only inventory. They read rows
   // and write a ticket or a memory line through the product, never a file of their own.
