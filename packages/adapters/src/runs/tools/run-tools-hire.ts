@@ -5,8 +5,8 @@ import {
   BUILTIN_TOOL_NAMES,
   isReservedActionKey,
 } from "@rakazo/contracts";
-import { getRolePolicy } from "@rakazo/core/node/role-policy";
 import { urlSite } from "@rakazo/core/egress";
+import { getRolePolicy } from "@rakazo/core/node/role-policy";
 import { ensureTeamSection, recordAuditEvent, saveApprovalRule } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { uncertainEffectResult } from "../../approvals/approval-effect.js";
@@ -15,7 +15,7 @@ import { wakeChiefOnEvent } from "../../authority/chief-wake.js";
 import { spawnBot } from "../../bots/child-bots.js";
 import { checkTeamQuota, checkWorkerQuota, teamWorkersMax } from "../../bots/span-limits.js";
 import { messageBot } from "../../messaging/bot-messages.js";
-import { assessEvidence } from "../../tasks/ticket-tools.js";
+import { assessEvidence, createTicket } from "../../tasks/ticket-tools.js";
 import { parseTeamBlueprint, TEAM_BLUEPRINT_FILE_MAX_BYTES } from "../../tools/team-blueprint.js";
 import { checkAgentBudget } from "../agent-budget.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -42,7 +42,9 @@ async function requestHire(_ctx: RunContext, call: ToolCall) {
     "approve_hire (team_id, role_name, tools, reason). Raise the shortage in your signed " +
     "report_to_chief with its evidence, and the chief decides. Nothing was filed.";
   if (!hiringEnforced())
-    return call.finish({ error: `${rule} (Hiring is off on this deployment: set RAKAZO_HIRING_MODE=enforce.)` });
+    return call.finish({
+      error: `${rule} (Hiring is off on this deployment: set RAKAZO_HIRING_MODE=enforce.)`,
+    });
   return call.finish({ error: rule });
 }
 
@@ -714,11 +716,10 @@ async function fileRequest(
   const kind = kindOverride ?? String(args.kind ?? "other");
   if (!REQUEST_KINDS.has(kind))
     return { error: `kind must be one of ${[...REQUEST_KINDS].join(", ")}.` };
-  const summary = (bundle?.summary ?? String(args.summary ?? ""))
-    .trim()
-    .slice(0, 300);
+  const summary = (bundle?.summary ?? String(args.summary ?? "")).trim().slice(0, 300);
   if (!summary) return { error: "summary is required." };
-  const details = bundle?.details ?? (args.details ? String(args.details).trim().slice(0, 4000) : undefined);
+  const details =
+    bundle?.details ?? (args.details ? String(args.details).trim().slice(0, 4000) : undefined);
 
   const parentId = args.parent_request_id ? String(args.parent_request_id) : undefined;
   let depth = 0;
@@ -777,13 +778,19 @@ async function fileRequest(
       summary,
       details: details ?? null,
       inputs: args.inputs ? String(args.inputs).trim().slice(0, 4000) : null,
-      unknowns: (bundle?.unknowns || args.unknowns
-        ? String(bundle?.unknowns ?? args.unknowns).trim().slice(0, 2000)
-        : null),
+      unknowns:
+        bundle?.unknowns || args.unknowns
+          ? String(bundle?.unknowns ?? args.unknowns)
+              .trim()
+              .slice(0, 2000)
+          : null,
       acceptance: args.acceptance ? String(args.acceptance).trim().slice(0, 1000) : null,
-      evidence: bundle?.evidence || args.evidence
-        ? String(bundle?.evidence || args.evidence).trim().slice(0, 4000)
-        : null,
+      evidence:
+        bundle?.evidence || args.evidence
+          ? String(bundle?.evidence || args.evidence)
+              .trim()
+              .slice(0, 4000)
+          : null,
       dedupeKey,
     },
   });
@@ -804,6 +811,37 @@ async function fileRequest(
   const contradictionNote = contradicted
     ? `contradicts_request: ${contradicted.id}\nprior_summary: ${contradicted.summary}`
     : "";
+  // Assigned work is a ticket, not only a message: the worker's own card is read from tickets,
+  // so work that exists only as a sentence shows up nowhere, and nothing can be reviewed or
+  // closed against it. The message wakes them; the ticket is what they see on their desk.
+  const workTicket =
+    kind === "work" && target.botId !== bot.id
+      ? await createTicket(
+          { prisma: deps.prisma },
+          {
+            spaceId: run.spaceId,
+            userId: run.userId,
+            botId: bot.id,
+            ownerBotId: target.botId,
+            title: summary,
+            description: [
+              details ?? "",
+              `request_id: ${created.id}`,
+              args.acceptance ? `acceptance: ${String(args.acceptance)}` : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, 6000),
+            priority: "normal",
+          },
+        ).catch((error) => {
+          getLogger().error("work ticket failed", error);
+          return { error: "failed" } as const;
+        })
+      : null;
+  const ticketRef =
+    workTicket && !("error" in workTicket) ? (workTicket.ticket.ref ?? workTicket.ticket.id) : null;
+
   const text = [
     `[request:${kind}] ${summary}`,
     contradictionNote,
@@ -811,6 +849,7 @@ async function fileRequest(
     args.acceptance ? `acceptance: ${String(args.acceptance)}` : "",
     details ?? "",
     `request_id: ${created.id}`,
+    ticketRef ? `ticket: ${ticketRef}` : "",
     `from: ${bot.name}`,
   ]
     .filter(Boolean)
@@ -900,7 +939,9 @@ async function reportToChief(ctx: RunContext, call: ToolCall) {
   });
   if (!live) return call.finish({ error: "This bot no longer exists." });
   if (!live.isTeamLead || !live.teamId)
-    return call.finish({ error: "Only a team lead reports to the chief. Workers use request_to_lead." });
+    return call.finish({
+      error: "Only a team lead reports to the chief. Workers use request_to_lead.",
+    });
 
   const chief = await deps.prisma.bot.findFirst({
     where: { spaceId: run.spaceId, isChief: true, archivedAt: null },
@@ -908,13 +949,19 @@ async function reportToChief(ctx: RunContext, call: ToolCall) {
   });
   if (!chief) return call.finish({ error: "This space has no chief to receive the report." });
 
-  const goal = String(call.args.goal ?? "").trim().slice(0, 300);
+  const goal = String(call.args.goal ?? "")
+    .trim()
+    .slice(0, 300);
   if (!goal) return call.finish({ error: "goal is required: what the team was asked to do." });
 
   const list = (value: unknown, limit: number) =>
     Array.isArray(value)
       ? value
-          .map((item) => String(item ?? "").trim().slice(0, limit))
+          .map((item) =>
+            String(item ?? "")
+              .trim()
+              .slice(0, limit),
+          )
           .filter(Boolean)
       : [];
   const doneRaw = Array.isArray(call.args.done) ? call.args.done : [];
@@ -923,8 +970,12 @@ async function reportToChief(ctx: RunContext, call: ToolCall) {
     rows
       .map((row) => (row && typeof row === "object" ? (row as Record<string, unknown>) : {}))
       .map((row) => ({
-        what: String(row.what ?? "").trim().slice(0, 300),
-        detail: String(row.evidence ?? row.why ?? "").trim().slice(0, 1000),
+        what: String(row.what ?? "")
+          .trim()
+          .slice(0, 300),
+        detail: String(row.evidence ?? row.why ?? "")
+          .trim()
+          .slice(0, 1000),
       }))
       .filter((row) => row.what);
   const done = objects(doneRaw);
@@ -938,17 +989,25 @@ async function reportToChief(ctx: RunContext, call: ToolCall) {
     });
   const missingReason = notDone.filter((row) => !row.detail).map((row) => row.what);
   if (missingReason.length)
-    return call.finish({ error: `Every not_done item needs a reason: ${missingReason.join("; ")}` });
+    return call.finish({
+      error: `Every not_done item needs a reason: ${missingReason.join("; ")}`,
+    });
 
   const needs = list(call.args.needs, 300);
   const blockers = list(call.args.blockers, 300);
-  const period = String(call.args.period ?? "").trim().slice(0, 80);
+  const period = String(call.args.period ?? "")
+    .trim()
+    .slice(0, 80);
 
   const lines = [
     `الأمر: ${goal}`,
     period ? `الفترة: ${period}` : "",
-    done.length ? `أُنجز:\n${done.map((row) => `- ${row.what} — الدليل: ${row.detail}`).join("\n")}` : "أُنجز: لا شيء",
-    notDone.length ? `لم يُنجز:\n${notDone.map((row) => `- ${row.what} — السبب: ${row.detail}`).join("\n")}` : "",
+    done.length
+      ? `أُنجز:\n${done.map((row) => `- ${row.what} — الدليل: ${row.detail}`).join("\n")}`
+      : "أُنجز: لا شيء",
+    notDone.length
+      ? `لم يُنجز:\n${notDone.map((row) => `- ${row.what} — السبب: ${row.detail}`).join("\n")}`
+      : "",
     needs.length ? `الاحتياج: ${needs.join("؛ ")}` : "",
     blockers.length ? `العوائق: ${blockers.join("؛ ")}` : "",
   ].filter(Boolean);
@@ -997,7 +1056,13 @@ async function reportToChief(ctx: RunContext, call: ToolCall) {
     threadId: ctx.thread.id,
     metadata: { digest, done: done.length, notDone: notDone.length },
   });
-  return call.finish({ ...filed, digest, chief: chief.name, done: done.length, not_done: notDone.length });
+  return call.finish({
+    ...filed,
+    digest,
+    chief: chief.name,
+    done: done.length,
+    not_done: notDone.length,
+  });
 }
 
 /**
@@ -1532,7 +1597,12 @@ async function allowSite(ctx: RunContext, call: ToolCall) {
     threadId: thread.id,
     metadata: { ruleId: saved.id, site, reason: reason.slice(0, 500), tool: name },
   });
-  return call.finish({ ok: true, site, rule: saved.effect, note: "Reading this site no longer asks." });
+  return call.finish({
+    ok: true,
+    site,
+    rule: saved.effect,
+    note: "Reading this site no longer asks.",
+  });
 }
 
 /**
@@ -1554,7 +1624,9 @@ async function grantAction(ctx: RunContext, call: ToolCall) {
   // Our change (0047): money is the owner's. An exemption that lets the chief act without a card
   // must not reach it, so the check reads the approval the call came in on, not only the reviewer's.
   if (ownerOnly && call.nextApprovedTool !== "grant_action")
-    return call.finish({ error: "Spending money needs the owner's own approval, not the chief's." });
+    return call.finish({
+      error: "Spending money needs the owner's own approval, not the chief's.",
+    });
   const botId = String(args.bot_id ?? "");
   if (!botId) return call.finish({ error: "bot_id is required." });
   const reason = String(args.reason ?? "").trim();
