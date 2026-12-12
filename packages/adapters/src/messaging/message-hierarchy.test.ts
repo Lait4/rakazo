@@ -89,10 +89,11 @@ describe("routeVerdict", () => {
 });
 
 describe("hierarchyMode", () => {
-  it("reads the mode per call and treats an unknown value as off", () => {
+  it("defaults to enforce, and only an explicit off opens the chain", () => {
     expect(hierarchyMode({ RAKAZO_HIERARCHY_MODE: "enforce" })).toBe("enforce");
     expect(hierarchyMode({ RAKAZO_HIERARCHY_MODE: "AUDIT" })).toBe("audit");
-    expect(hierarchyMode({ RAKAZO_HIERARCHY_MODE: "strict" })).toBe("off");
-    expect(hierarchyMode({})).toBe("off");
+    expect(hierarchyMode({ RAKAZO_HIERARCHY_MODE: "off" })).toBe("off");
+    expect(hierarchyMode({ RAKAZO_HIERARCHY_MODE: "strict" })).toBe("enforce");
+    expect(hierarchyMode({})).toBe("enforce");
   });
 });

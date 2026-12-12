@@ -138,7 +138,7 @@ async function loadSorting(
       archivedAt: null,
       id: { not: botId },
       ...(role === "chief"
-        ? { isChief: false }
+        ? { isTeamLead: true, isChief: false }
         : { teamId: teamId ?? "__no_team__", isTeamLead: false }),
     },
     select: { id: true },
@@ -198,7 +198,7 @@ export function formatRoleCard(data: RoleCardData): string {
       : `Above you: ${data.leadName ?? "no lead yet — say so instead of acting as one"}.`;
   const below =
     data.role === "chief"
-      ? ""
+      ? " Below you: the team leads. You address them; their workers hear from them, not from you."
       : data.role === "lead"
         ? ` Below you: ${data.botsBelow} bots of your team.`
         : "";
@@ -238,12 +238,16 @@ function formatSorting(data: RoleCardData): string | null {
   const stalled = holding && sorting.teamSize > 0 && sorting.withTicket === 0;
   const below =
     data.role === "chief"
-      ? `Bots below you: ${sorting.teamSize}. With a ticket on their desk right now: ${sorting.withTicket}. Ran a tool in the last 24h: ${sorting.worked24h}.`
+      ? `Team leads below you: ${sorting.teamSize}. With a ticket on their desk right now: ${sorting.withTicket}. Ran a tool in the last 24h: ${sorting.worked24h}.`
       : `Your team: ${sorting.teamSize} bots. With a ticket on their desk right now: ${sorting.withTicket}. Ran a tool in the last 24h: ${sorting.worked24h}.`;
   const verdict = stalled
     ? `So the work on your desk is not moving down: ${data.assignedOpen} open ticket(s) with you${
         sorting.oldestWaiting ? `, the oldest waiting ${sorting.oldestWaiting}` : ""
-      }, and ${sorting.withTicket} of ${sorting.teamSize} have nothing. This is not work to do yourself. Your next call is assign_work, one ticket per bot that fits, carrying the part each one owns; if the ticket genuinely cannot be split, say so in one line with the reason and stop.`
+      }, and ${sorting.withTicket} of ${sorting.teamSize} have nothing. This is not work to do yourself. ${
+        data.role === "chief"
+          ? "Your next call is assign_work to a team lead — never to a worker: a worker hears from its own lead, and a worker's message never reaches you."
+          : "Your next call is assign_work, one ticket per member of your team that fits, carrying the part each one owns."
+      } If the ticket genuinely cannot be split, say so in one line with the reason and stop.`
     : holding
       ? `Work is reaching the desks below you; keep it that way and read what comes back before you call it done.`
       : `Nothing is waiting on you, so nothing is stalled by you.`;

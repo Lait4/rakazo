@@ -105,7 +105,12 @@ function context(servoComputerId: string, bots?: unknown[]) {
 }
 
 describe("sending files to another bot", () => {
-  beforeEach(() => vi.clearAllMocks());
+  // The address chain has its own tests; here the message body, files and limits are under test,
+  // and the fixtures are minimal bots that are not in a team.
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "off");
+  });
 
   it("refuses more files than one message can carry before reading any", async () => {
     const { ctx, listFiles } = context("computer-team");
@@ -530,6 +535,7 @@ describe("the chain between bots", () => {
   });
 
   it("delivers as before when the rule is off", async () => {
+    vi.stubEnv("RAKAZO_HIERARCHY_MODE", "off");
     const { ctx } = orgContext("team-a", false);
     await messagingTools.message_bot!(
       ctx,

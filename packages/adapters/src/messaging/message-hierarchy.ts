@@ -8,9 +8,13 @@
  * delivery path and the refusal is recorded instead of happening silently.
  *
  * `RAKAZO_HIERARCHY_MODE`:
- * - `off` (default, the stock behavior): every address is allowed.
+ * - `off`: every address is allowed.
  * - `audit`: the refusal is recorded, the message is still delivered.
- * - `enforce`: the refusal is recorded and the message is not delivered.
+ * - `enforce` (the default): the refusal is recorded and the message is not delivered.
+ *
+ * The default is `enforce` and not `off`: the chain is a rule of the system, not a feature to be
+ * switched on. An install that forgets the variable must still start with leads as the chief's
+ * only channel, otherwise "a worker never reaches the chief" is a sentence with nothing behind it.
  *
  * The mode is read per call, so a deployment switches it without a rebuild.
  */
@@ -18,8 +22,9 @@
 export type HierarchyMode = "off" | "audit" | "enforce";
 
 export function hierarchyMode(env: NodeJS.ProcessEnv = process.env): HierarchyMode {
-  const raw = (env.RAKAZO_HIERARCHY_MODE ?? "off").trim().toLowerCase();
-  return raw === "audit" || raw === "enforce" ? raw : "off";
+  const raw = (env.RAKAZO_HIERARCHY_MODE ?? "enforce").trim().toLowerCase();
+  if (raw === "off") return "off";
+  return raw === "audit" ? "audit" : "enforce";
 }
 
 /** The part of a bot's row this decision reads. */
