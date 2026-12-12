@@ -118,6 +118,8 @@ export async function deliverOwnerQuestion(
     now,
   });
   const plan: OwnerDeliveryPlan = planOwnerDelivery({
+    jitter: Math.random(),
+    quietHours: quietHoursFromEnv(deps.env ?? process.env),
     status: row.status,
     readAt: row.readAt ? row.readAt.getTime() : null,
     attempts,
@@ -259,6 +261,18 @@ export async function sweepOwnerDeliveries(
     else if (step.action === "no-channel") counts.noChannel += 1;
   }
   return counts;
+}
+
+/**
+ * The owner's night, when the install knows where he is. An offset is a guess until the space has a
+ * time zone, so an absent offset means no quiet hours rather than a silent hour invented by us.
+ */
+function quietHoursFromEnv(
+  env: Record<string, string | undefined>,
+): { startMinute: number; endMinute: number; offsetMinutes: number } | undefined {
+  const offset = Number.parseInt(env.RAKAZO_OWNER_TZ_OFFSET_MINUTES ?? "", 10);
+  if (!Number.isFinite(offset)) return undefined;
+  return { startMinute: 23 * 60, endMinute: 7 * 60, offsetMinutes: offset };
 }
 
 const DETAIL_LIMIT = 1000;

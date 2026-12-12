@@ -118,6 +118,15 @@ describe("deliverOwnerQuestion", () => {
     expect(await listDeliveryAttempts(prisma as unknown as PrismaClient, "out1")).toEqual([]);
   });
 
+  it("holds a question through the owner's night and writes no attempt", async () => {
+    vi.stubEnv("RAKAZO_OWNER_TZ_OFFSET_MINUTES", "0");
+    const prisma = fakePrisma();
+    const night = new Date("2026-12-12T23:30:00.000Z");
+    const step = await deliverOwnerQuestion(asDeps(prisma), { outreachId: "out1", now: night });
+    expect(step).toEqual({ action: "wait", at: Date.UTC(2026, 11, 13, 7) });
+    expect(prisma.escalationDelivery.create).not.toHaveBeenCalled();
+  });
+
   it("reports a missing question row instead of inventing one", async () => {
     const prisma = fakePrisma();
     prisma.ownerOutreach.findUnique = vi.fn(async (_args?: unknown) => null);

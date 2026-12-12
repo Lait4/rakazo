@@ -24,6 +24,18 @@ export const OWNER_DELIVERY_DELAYS_MS = [900_000, 3_600_000, 14_400_000, 43_200_
 /** An attempt that did not reach the owner is retried sooner than one that did and went unanswered. */
 export const OWNER_RETRY_UNDELIVERED_MS = 300_000;
 
+/**
+ * Two sweeps in the same minute must not both send: one lock is a row, the second sees it and waits.
+ * A shared advisory lock is stronger; this floor is the cheap guard and leaves no double message.
+ */
+export const OWNER_DELIVERY_MIN_GAP_MS = 60_000;
+
+/**
+ * A night is not a place to send into. Quiet hours hold every attempt until the morning, because a
+ * message at 03:00 is read as a fault, and a follow-up nobody saw is not a follow-up.
+ */
+export type QuietHours = { startMinute: number; endMinute: number; offsetMinutes: number };
+
 /** Eyes on the screen this recently means the app is where he is, not his phone. */
 const PRESENT_MINUTES = 15;
 
@@ -89,6 +101,39 @@ export function delayAfterAttempts(attempts: number): number {
 }
 
 /**
+ * The same wait, spread: three questions asked in the same minute should not be retried in the same
+ * second. Full jitter draws anywhere in the interval, which is the documented cure for a herd
+ * (AWS, "Exponential Backoff And Jitter"); a quarter band keeps the ladder's promise of a time.
+ */
+export function jitterDelay(delayMs: number, random: () => number = Math.random): number {
+  const band = Math.min(Math.max(random(), 0), 1);
+  return Math.round(delayMs * (0.75 + 0.5 * band));
+}
+
+/** Minute of the local day, 0–1439, for a moment and a place. */
+export function localMinuteOfDay(at: number, offsetMinutes: number): number {
+  const minutes = Math.floor(at / 60_000) + offsetMinutes;
+  return ((minutes % 1440) + 1440) % 1440;
+}
+
+/** Inside the owner's night. A window that wraps midnight (23:00–07:00) is one window, not none. */
+export function isQuietHour(at: number, quiet: QuietHours): boolean {
+  const minute = localMinuteOfDay(at, quiet.offsetMinutes);
+  const { startMinute, endMinute } = quiet;
+  if (startMinute === endMinute) return false;
+  return startMinute < endMinute
+    ? minute >= startMinute && minute < endMinute
+    : minute >= startMinute || minute < endMinute;
+}
+
+/** The first minute after the night ends, as an epoch millisecond. */
+export function nextQuietEnd(at: number, quiet: QuietHours): number {
+  const minute = localMinuteOfDay(at, quiet.offsetMinutes);
+  const untilEnd = (quiet.endMinute - minute + 1440) % 1440 || 1440;
+  return at + untilEnd * 60_000;
+}
+
+/**
  * The one decision the sweep needs: send now through this channel, wait until that moment, stop,
  * or admit that this install has nowhere to send.
  *
@@ -102,6 +147,9 @@ export function planOwnerDelivery(input: {
   presence: OwnerPresence;
   now: number;
   exclude?: string[];
+  /** 0–1, drawn by the caller so this function stays pure and testable. */
+  jitter?: number;
+  quietHours?: QuietHours;
 }): OwnerDeliveryPlan {
   const { status, attempts, presence, now } = input;
   if (status === "answered") return { action: "give_up", reason: "answered" };
@@ -115,11 +163,19 @@ export function planOwnerDelivery(input: {
     return { action: "give_up", reason: "read-without-answer" };
   }
   const last = attempts.at(-1) ?? null;
-  const waitMs = last
+  if (last && now - last.at < OWNER_DELIVERY_MIN_GAP_MS) {
+    return {
+      action: "wait",
+      at: last.at + OWNER_DELIVERY_MIN_GAP_MS,
+      reason: "another sweep just sent",
+    };
+  }
+  const baseDelay = last
     ? last.delivered
       ? delayAfterAttempts(attempts.length)
       : OWNER_RETRY_UNDELIVERED_MS
     : 0;
+  const waitMs = last ? jitterDelay(baseDelay, () => input.jitter ?? 0.5) : 0;
   const nextAt = last ? last.at + waitMs : now;
   if (now < nextAt) {
     return {
@@ -131,6 +187,9 @@ export function planOwnerDelivery(input: {
   const channel = channelForPresence(presence, input.exclude ?? []);
   if (!channel) {
     return { action: "no-channel", reason: "no channel is configured for this install" };
+  }
+  if (input.quietHours && isQuietHour(now, input.quietHours)) {
+    return { action: "wait", at: nextQuietEnd(now, input.quietHours), reason: "quiet hours" };
   }
   return {
     action: "send",

@@ -4,6 +4,9 @@ import {
   channelForPresence,
   delayAfterAttempts,
   formatActivityDigest,
+  isQuietHour,
+  jitterDelay,
+  nextQuietEnd,
   OWNER_DELIVERY_MAX_ATTEMPTS,
   planOwnerDelivery,
 } from "./owner-delivery.plan.js";
@@ -228,5 +231,57 @@ describe("formatActivityDigest", () => {
         week: { done: 0, doing: 0, touched: 0 },
       }),
     ).toContain("لا شيء مسجَّل");
+  });
+});
+
+describe("jitter, quiet hours and the double-sweep guard", () => {
+  it("spreads a wait inside a quarter band instead of firing in step", () => {
+    expect(jitterDelay(900_000, () => 0)).toBe(675_000);
+    expect(jitterDelay(900_000, () => 1)).toBe(1_125_000);
+    expect(jitterDelay(900_000, () => 0.5)).toBe(900_000);
+  });
+
+  it("holds a message through a night that wraps midnight", () => {
+    const quiet = { startMinute: 23 * 60, endMinute: 7 * 60, offsetMinutes: 0 };
+    const at = (h: number, m = 0) => Date.UTC(2026, 11, 12, h, m);
+    expect(isQuietHour(at(23, 10), quiet)).toBe(true);
+    expect(isQuietHour(at(2), quiet)).toBe(true);
+    expect(isQuietHour(at(7), quiet)).toBe(false);
+    expect(isQuietHour(at(15), quiet)).toBe(false);
+    expect(nextQuietEnd(at(23, 10), quiet)).toBe(Date.UTC(2026, 11, 13, 7));
+    expect(nextQuietEnd(at(2), quiet)).toBe(at(7));
+  });
+
+  it("waits for the morning rather than sending into the night", () => {
+    const plan = planOwnerDelivery({
+      status: "waiting",
+      readAt: null,
+      attempts: [],
+      presence: presence(),
+      now: Date.UTC(2026, 11, 12, 23, 30),
+      quietHours: { startMinute: 23 * 60, endMinute: 7 * 60, offsetMinutes: 0 },
+    });
+    expect(plan).toMatchObject({
+      action: "wait",
+      at: Date.UTC(2026, 11, 13, 7),
+      reason: "quiet hours",
+    });
+  });
+
+  it("does not let a second sweep in the same minute send again", () => {
+    const attempts = [{ channel: "app", at: T0 - 1_000, delivered: false }];
+    expect(
+      planOwnerDelivery({
+        status: "waiting",
+        readAt: null,
+        attempts,
+        presence: presence(),
+        now: T0,
+      }),
+    ).toEqual({
+      action: "wait",
+      at: T0 - 1_000 + 60_000,
+      reason: "another sweep just sent",
+    });
   });
 });
