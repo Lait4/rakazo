@@ -4056,3 +4056,37 @@ model OwnerPreference {
   @@index([spaceId, userId, domain])
   @@map("owner_preferences")
 }
+
+/// One place for everything known about the owner, at any truth level. Every item carries where it
+/// came from and when; a second, different value for the same key is written beside the first and
+/// the first is marked contradicted, never deleted. Supersedes owner_preferences as the owner file.
+model OwnerDossierItem {
+  id        String @id @default(cuid())
+  spaceId   String
+  userId    String
+  /// Canonical subject, lowercase, e.g. "budget", "platform", "tools".
+  key       String
+  value     String
+  /// fact | preference | constraint | prohibition
+  kind      String @default("fact")
+  /// claimed | confirmed | contradicted | unknown
+  truth     String @default("claimed")
+  /// owner | evidence | inference
+  source    String @default("owner")
+  /// Where the evidence is, when the source is evidence.
+  sourceRef String?
+  /// 1–5. A first claim starts at 2; the same claim again adds one, up to 5.
+  confidence Int      @default(2)
+  /// When the owner said it, or when the evidence was read — not when the row was written.
+  observedAt DateTime @default(now())
+  /// After this instant the item is stale and must be re-checked before use.
+  validUntil    DateTime?
+  /// The item that replaced this one, when this one is contradicted.
+  supersededById String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([spaceId, userId, key, value])
+  @@index([spaceId, userId, key])
+  @@map("owner_dossier_items")
+}

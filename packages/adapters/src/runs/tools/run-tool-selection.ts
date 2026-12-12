@@ -241,6 +241,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "request_takeover",
   "update_bot",
   "update_preferences",
+  "save_dossier_item",
   "feedback",
 ]);
 

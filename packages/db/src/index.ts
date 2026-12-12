@@ -95,6 +95,7 @@ export * from "./threads/message-blocks.js";
 export * from "./threads/messages.js";
 export * from "./threads/thread-ask.js";
 export * from "./threads/thread-ask-batch.js";
+export * from "./outreach/owner-dossier.js";
 export * from "./outreach/owner-outreach.js";
 export * from "./outreach/owner-preference.js";
 export * from "./outreach/owner-question-block.js";
