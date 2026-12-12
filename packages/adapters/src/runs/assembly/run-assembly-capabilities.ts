@@ -766,19 +766,6 @@ export async function selectRunTools(
   });
   const builtins = [
     ...selectBuiltinToolsForRun({
-      // The chief organizes, grants, transmits, observes and approves. It takes other work only
-      // when nothing is waiting on it, which is what an empty queue means.
-      chiefOffice: bot.isChief === true,
-      chiefIdle:
-        bot.isChief === true
-          ? (await deps.prisma.run.count({
-              where: {
-                botId: bot.id,
-                id: { not: run.id },
-                status: { in: ["queued", "running"] },
-              },
-            })) === 0
-          : false,
       ticketBoardEnabled,
       // A call rings the bot's own person in its own app chat, and only once they set up a voice
       // provider; other members of a shared Space reach it by message for now.
